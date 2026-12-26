@@ -185,7 +185,7 @@ jobs:
     name: Publish the test version
     needs: [blood-linux, blood-mac, desktop-app, mac-app]
     # Only when a person starts it, with the box ticked. A push never publishes.
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: publish
