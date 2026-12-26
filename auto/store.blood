@@ -204,7 +204,7 @@ const BOX: [str; 13] = [
 /// The command that compiles `folder` shut away from the rest of the computer: the compiler reads a
 /// text that anyone can edit. The program is then `folder/program`. The compiler's own files go beside
 /// `folder`, because Blood refuses to keep them inside a package.
-fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation } {
     let real = std.sys.Fs.resolve(blood) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
     let tools = std.path.parent(real) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
     let own = if std.os.target() == .MacOs { "$folder-home" } else { "/tmp/home" }
@@ -222,8 +222,23 @@ fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.F
     let cmd = box(words)?
     std.sys.in_dir(mut cmd, folder)
     std.sys.timeout(mut cmd, 60_000_000_000)
-    cmd.env = .Some(["HOME=$own", "TMPDIR=$own", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
+    let env: Vec<str> = ["HOME=$own", "TMPDIR=$own", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+    if std.os.target() == .MacOs {
+        // `/usr/bin/clang` only looks for the real one, in ways that the sandbox refuses.
+        env.push("BLOOD_CC=${xcrun(["--find", "clang"])?}")
+        env.push("SDKROOT=${xcrun(["--sdk", "macosx", "--show-sdk-path"])?}")
+    }
+    cmd.env = .Some(env)
     cmd
+}
+
+/// Ask Apple's tools where something is.
+fn xcrun(words: [str]) -> str needs { std.sys.Process } fails { NoAutomation } {
+    let cmd = std.sys.command("/usr/bin/xcrun")
+    for w in words { std.sys.arg(mut cmd, w) }
+    std.sys.timeout(mut cmd, 20_000_000_000)
+    let done = std.sys.Process.run(cmd) catch { _ => fail NoAutomation { why: "Blood needs Apple's command line tools: run xcode-select --install" } }
+    actwell.py.strip(done.stdout)
 }
 
 /// The tool that shuts a program away, with these arguments. Without it, nothing runs.
