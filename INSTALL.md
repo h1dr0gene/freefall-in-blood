@@ -1,7 +1,7 @@
 # Installer Freefall / Install Freefall
 
 Les fichiers sont dans la [version de test](https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview).
-Chaque app y est refaite quand un changement passe tous ses tests. (English below.)
+Les trois apps y sont refaites ensemble quand un changement passe tous les tests. (English below.)
 
 ## Mac (Apple Silicon, macOS 15 ou plus)
 

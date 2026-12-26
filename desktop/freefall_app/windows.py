@@ -61,6 +61,7 @@ user32.GetAncestor.restype = w.HWND
 user32.GetWindowLongW.argtypes = [w.HWND, ctypes.c_int]
 user32.SetWindowLongW.argtypes = [w.HWND, ctypes.c_int, w.LONG]
 user32.SetWindowDisplayAffinity.argtypes = [w.HWND, w.DWORD]
+user32.SetLayeredWindowAttributes.argtypes = [w.HWND, w.DWORD, ctypes.c_ubyte, w.DWORD]
 user32.IsWindowVisible.argtypes = [w.HWND]
 user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
 kernel32.OpenProcess.restype = w.HANDLE
@@ -199,6 +200,8 @@ def dress_panel(window) -> bool:
     """Never take the keyboard, and stay out of screenshots. False when it must be hidden for them."""
     hwnd = _hwnd(window)
     user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | 0x08000000 | 0x80)  # NOACTIVATE, TOOLWINDOW
+    user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | 0x80000)  # LAYERED, and opaque
+    user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2)
     if not getattr(window, "stays_inactive", False):
         window.stays_inactive = True
         _never_activate(hwnd)
@@ -208,7 +211,7 @@ def dress_panel(window) -> bool:
 def click_through(window, on: bool) -> None:
     hwnd = _hwnd(window)
     style = user32.GetWindowLongW(hwnd, -20)
-    user32.SetWindowLongW(hwnd, -20, style | 0x80020 if on else style & ~0x20)
+    user32.SetWindowLongW(hwnd, -20, style | 0x20 if on else style & ~0x20)
 
 
 class EscapeWatch:

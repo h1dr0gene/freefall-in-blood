@@ -207,9 +207,13 @@ def click_through(window, on: bool) -> None:
     window.update_idletasks()
     d = display.Display()
     try:
-        # The panel has no window manager's frame, but Tk may put it in a wrapper of its own.
-        for id in {window.winfo_id(), int(window.wm_frame(), 16)}:
-            target = d.create_resource_object("window", id)
+        # Tk puts the panel in a window of its own, which it does not tell: every window up to the
+        # root must let the click through, or the outer one swallows it.
+        target, all = d.create_resource_object("window", window.winfo_id()), []
+        while target and target != d.screen().root:
+            all.append(target)
+            target = target.query_tree().parent
+        for target in all:
             if on:
                 target.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
             else:

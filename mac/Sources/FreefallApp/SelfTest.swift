@@ -222,6 +222,23 @@ enum SelfTest {
             runner.stop()
         } else { check("a pretend brain", false) }
 
+        // What a yes to everything covers.
+        for (name, alone) in [("on its own, a dangerous step still asks", true), ("a yes for the whole task never covers a dangerous step", false)] {
+            guard let (runner, book) = rehearsal(folder, "ask", act("ask", text) + "\ncat > /dev/null") else { return check("a pretend brain", false) }
+            runner.start(Runner.Task(text: "test", provider: "none", allowRoutine: alone))
+            await until { if case .asking = runner.phase { true } else { false } }
+            await pause(200)
+            var asks = false
+            if case .asking = runner.phase { asks = book.all.isEmpty }
+            if !alone {
+                runner.answer(yes: true, always: true)
+                await pause(400)
+                asks = asks && book.all.count == 2 && runner.task?.allowRoutine == false
+            }
+            check(name, asks, book.all.joined(separator: ", "))
+            runner.stop()
+        }
+
         for (what, down) in holds {
             let ends = [("leaves", "exit 0"), ("fails", #"echo '{"type":"end","how":"error","text":"test"}'"# + "\ncat > /dev/null")]
             for (how, last) in ends {
@@ -237,7 +254,7 @@ enum SelfTest {
             runner.shutDown()
             check("\(what) is released before the app quits", book.all.count == 2, book.all.joined(separator: ", "))
         }
-        for name in ["restart", "hold", "quit"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent("brain-\(name).sh")) }
+        for name in ["restart", "ask", "hold", "quit"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent("brain-\(name).sh")) }
     }
 
     @MainActor

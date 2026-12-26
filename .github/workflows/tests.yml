@@ -11,7 +11,7 @@ concurrency:
 env:
   BLOOD_VERSION: 0.0.23
 jobs:
-  # The Mac jobs are apart: GitHub's Macs can take long to come, and the others must not wait.
+  # The Mac jobs are apart, because GitHub's Macs can take long to come.
   blood-linux:
     name: Blood tests (ubuntu-24.04)
     runs-on: ubuntu-24.04
@@ -143,42 +143,38 @@ jobs:
           path: |
             Freefall-*
             evidence
-  publish-desktop:
-    name: Publish the Linux and Windows apps
-    needs: [blood-linux, desktop-app]
+  # Together, so that the three apps are always the same version.
+  publish:
+    name: Publish the test version
+    needs: [blood-linux, blood-mac, desktop-app, mac-app]
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: publish
-    permissions: &publish-permissions
+    permissions:
       actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      APPS: Linux Windows
-    steps: &publish-steps
+      APPS: Linux Windows Mac
+    steps:
       - name: Put the apps in the test version
         run: |
-          printf 'Freefall for Mac, Windows and Linux. Each app is replaced when a change passes all the tests of its system: its SHA256SUMS file says from which commit, and its evidence file holds what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
+          printf 'Freefall for Mac, Windows and Linux. They are replaced together when a change passes every test: the SHA256SUMS files say from which commit, and the evidence files hold what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
           gh release view preview > /dev/null 2>&1 || gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md
+          # The apps must not change while they are being tried, on 26 December 2026.
+          now=$(date -u +%s)
+          if [ "$now" -ge "$(date -u -d '2026-12-26 07:30' +%s)" ] && [ "$now" -lt "$(date -u -d '2026-12-26 20:00' +%s)" ]; then
+            echo "::warning::Not published: the test version is in use today."
+            exit 0
+          fi
+          # Everything is here before anything is replaced.
           for app in $APPS; do
             gh run download "$GITHUB_RUN_ID" -n "$app-app" -D "$app"
             (cd "$app" && zip -qr "../evidence-$app.zip" evidence)
             mv "$app"/Freefall-* .
             { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum "Freefall-$app".* "evidence-$app.zip"; } | tee "SHA256SUMS-$app"
-            gh release upload preview --clobber "Freefall-$app".* "evidence-$app.zip" "SHA256SUMS-$app"
           done
-  publish-mac:
-    name: Publish the Mac app
-    needs: [blood-mac, mac-app]
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    concurrency: publish
-    permissions: *publish-permissions
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      APPS: Mac
-    steps: *publish-steps
+          gh release upload preview --clobber Freefall-*.* evidence-*.zip SHA256SUMS-*
+          gh release edit preview --notes-file notes.md
