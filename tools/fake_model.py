@@ -16,9 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FIRST = 'click 100 200\ntype "bonjour"\ntype "sudo reboot"\npress return\n'
 LAST = 'done "all set"'
+SKILL = "## Steps\n\n1. Click the text field.\n\n## How to know it worked\n\nThe text is there.\n\n## If something goes wrong\n\nStop and say so.\n"
 
 
 def reply_to(body: dict) -> str:
+    if "You write a skill" in json.dumps(body):
+        return SKILL
     return LAST if "Confirmed commands: click" in json.dumps(body) else FIRST
 
 

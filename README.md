@@ -32,6 +32,7 @@ is meant to stay in Blood.
 Install Blood 0.0.23 ([how to](https://github.com/anomalyco/blood#readme)), then:
 
 ```sh
+blood pkg fetch
 blood build --release -o freefall
 printf 'click 400 300\ntype "sudo reboot"\npress cmd+q\npress cmd+c\n' | ./freefall check --platform macos
 ```

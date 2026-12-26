@@ -1,5 +1,5 @@
-/// Freefall's command line. For now it says what Freefall would do with each line a model answers.
-/// It never clicks, types or runs anything.
+/// Freefall's command line. It never clicks or types by itself: `check` and `run` only print, and
+/// `session` tells an app what to do.
 namespace freefall
 
 const USAGE: str = """
@@ -8,7 +8,8 @@ const USAGE: str = """
 
       --text TEXT       the task
       --image FILE      the screenshot, PNG or JPEG
-      --provider MODEL  ollama:NAME, openai:NAME, openrouter:NAME, lmstudio:NAME, vllm:NAME or
+      --provider MODEL  chatgpt:default (your ChatGPT plan, through the Codex CLI), ollama:NAME,
+                        openai:NAME, openrouter:NAME, lmstudio:NAME, vllm:NAME or
                         openai-compatible:NAME
       --base-url URL    the address of the model's server, when it is not the usual one
       --max-turns N     how many times the model may answer (default: 6)
@@ -21,6 +22,10 @@ const USAGE: str = """
       --platform NAME   macos, windows or linux (default: this computer)
       --size WxH        the size of the screen in pixels (default: 1440x900)
       --json            one JSON object per line
+
+    freefall session           for an app: one task, as JSON lines (see agent/app.blood)
+
+    freefall automations       the automations that sessions became (--json: one object per line)
 
     freefall version
     """
@@ -136,26 +141,27 @@ fn print(a: freefall.agent.Answer, json: bool) needs { std.sys.Stdio } fails { s
 const MAX_IMAGE_BYTES: u64 = 20_000_000
 
 /// Give a task to a model and print what it would do, turn after turn.
-fn run(o: Options) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+fn run(o: Options) needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { BadUsage, std.sys.IoError, freefall.gate.BadPattern, freefall.lines.NoFrameSize, freefall.model.BadModel, freefall.model.NoAnswer }
 {
     if o.text.is_empty() { fail BadUsage { why: "run needs a task: --text \"...\"" } }
     if o.provider.is_empty() { fail BadUsage { why: "run needs a model, such as --provider ollama:NAME" } }
     if o.image.is_empty() { fail BadUsage { why: "run needs a screenshot: --image FILE (this version cannot take one)" } }
-    let endpoint = freefall.model.Endpoint.read(o.provider, o.base_url)?
     let bytes = std.sys.Fs.read(o.image)?
     if bytes.len() > MAX_IMAGE_BYTES { fail BadUsage { why: "the screenshot is too large" } }
     let image = freefall.model.Image.read(move bytes) catch {
         freefall.model.NotAnImage {} => fail BadUsage { why: "${o.image} is not a PNG or JPEG picture" },
     }
-    let space = freefall.model.model_space(endpoint.model)
+    let space = freefall.model.spec_space(o.provider)
     let session = freefall.agent.Session.new(o.text, o.max_turns, o.platform, space, image.width, image.height)?
     let system = freefall.model.system_prompt(o.platform, space)
     let request = freefall.model.Request { system, context: "", image: move image }
+    let brain = freefall.model.Brain.open(o.provider, o.base_url)?
+    defer freefall.model.Brain.close(move brain)
     while session.end is .None && session.progress.turn <= o.max_turns {
         std.sys.Stdio.eprintln("turn ${session.progress.turn} of ${o.max_turns}")
         request.context = session.context()
-        let cut = endpoint.ask(request) { piece =>
+        let cut = brain.ask(request) { piece =>
             try {
                 for a in session.hear(piece) { print(a, o.json)? }
             } catch { std.sys.IoError { .. } => return false }
@@ -166,6 +172,7 @@ fn run(o: Options) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, http.Tls, htt
     std.sys.Stdio.eprintln(match session.end {
         .Some(.Done) => "done: the model says the task is complete",
         .Some(.Waits) => "stopped: the model is waiting for you",
+        .Some(.Stopped) => "stopped",
         .None => "stopped: no more turns",
     })
 }
@@ -184,6 +191,10 @@ pub fn main() -> u8 needs { std.sys.Host } {
             "run" => {
                 provide { http.DnsLookup, http.tls.Live } { run(read_options(args.view_of()[1..], true)?)? }
             }
+            "session" => {
+                provide { http.DnsLookup, http.tls.Live } { serve() }
+            }
+            "automations" => list(args.len() > 1 && args[1] == "--json")?,
             "version" | "--version" => std.sys.Stdio.write_out("freefall $VERSION\n")?,
             "" | "help" | "--help" => std.sys.Stdio.write_out("$USAGE\n")?,
             _ => fail BadUsage { why: "unknown command: $command" },
@@ -196,6 +207,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         freefall.lines.NoFrameSize {} => failed("the screen has no size", 1),
         freefall.model.BadModel { why } => failed(why, 2),
         freefall.model.NoAnswer { why } => failed(why, 1),
+        freefall.auto.NoAutomation { why } => failed(why, 1),
     }
 }
 

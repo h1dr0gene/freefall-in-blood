@@ -1,0 +1,182 @@
+/// The user's automations: one folder each in `~/.freefall-in-blood/automations`, with an
+/// `automation.json`, and a `SKILL.md` for an agent or a `main.blood` to run.
+namespace freefall.auto
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// A skill that a model follows, looking at the screen.
+    Agent,
+    /// A Blood program that gives the same lines each time.
+    Code,
+}
+
+pub fn Kind.name(k: Kind) -> str { if k == .Agent { "agent" } else { "code" } }
+
+pub fn Kind.parse(name: str) -> Option<Kind> {
+    match name {
+        "agent" => .Some(.Agent),
+        "code" => .Some(.Code),
+        _ => .None,
+    }
+}
+
+/// The file that holds the automation itself.
+pub fn Kind.file(k: Kind) -> str { if k == .Agent { "SKILL.md" } else { "main.blood" } }
+
+pub struct Automation {
+    pub slug: str,
+    pub name: str,
+    pub kind: Kind,
+    pub task: str,
+    /// The provider of the session it comes from.
+    pub provider: str,
+    pub folder: str,
+}
+
+pub struct NoAutomation { pub why: str }
+
+pub fn root() -> str needs { std.sys.Env } fails { NoAutomation } {
+    let home = std.sys.home_dir() ?? ""
+    if home.is_empty() { fail NoAutomation { why: "there is no home folder" } }
+    "$home/.freefall-in-blood/automations"
+}
+
+/// A folder name from a name that a person typed.
+pub fn slug_of(name: str) -> str {
+    let out: str = ""
+    for c in freefall.py.chars(freefall.py.lower(name)) {
+        let plain = match c {
+            0xE0 | 0xE1 | 0xE2 | 0xE4 => 'a',
+            0xE8 | 0xE9 | 0xEA | 0xEB => 'e',
+            0xEE | 0xEF => 'i',
+            0xF4 | 0xF6 => 'o',
+            0xF9 | 0xFB | 0xFC => 'u',
+            0xE7 => 'c',
+            _ => c,
+        }
+        if freefall.py.is_ascii_alnum(plain) {
+            out.push(freefall.py.text([plain]))
+        } else if !out.is_empty() && !std.text.ends_with(out, "-") {
+            out.push("-")
+        }
+    }
+    out = freefall.py.prefix(out, 48)
+    while std.text.ends_with(out, "-") { out = out[0..out.len() - 1].clone() }
+    if out.is_empty() { "automation" } else { out }
+}
+
+/// Whether this can be the name of an automation's folder, so that no other file is ever read.
+fn is_slug(s: str) -> bool {
+    if s.is_empty() || s.len() > 60 { return false }
+    for c in freefall.py.chars(s) {
+        if !freefall.py.is_ascii_alnum(c) && c != '-' { return false }
+    }
+    true
+}
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { NoAutomation } {
+    if std.sys.Fs.exists(path) catch { _ => false } { return }
+    std.sys.Fs.create_dir_mode(path, 448) catch { _ => fail NoAutomation { why: "cannot create the folder $path" } }
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { NoAutomation } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { _ => fail NoAutomation { why: "cannot write $path" } }
+}
+
+/// A folder name that is free.
+pub fn free_slug(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let base = slug_of(name)
+    let folder = root()?
+    let slug = base.clone()
+    let n: u64 = 2
+    while std.sys.Fs.exists("$folder/$slug") catch { _ => false } {
+        slug = "$base-$n"
+        n += 1
+    }
+    slug
+}
+
+/// Store an automation. `body` is the skill or the program.
+pub fn save(slug: str, name: str, kind: Kind, r: Recording, provider: str, body: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let top = root()?
+    let home = top[0..top.len() - 12].clone()
+    let folder = "$top/$slug"
+    make_folder(home)?
+    make_folder(top)?
+    make_folder(folder)?
+    let o = std.json.object()
+    o.push("name", .Str { value: one_line(name) })
+    o.push("kind", .Str { value: kind.name() })
+    o.push("task", .Str { value: r.task.clone() })
+    o.push("provider", .Str { value: provider.clone() })
+    write("$folder/${kind.file()}", body)?
+    write("$folder/automation.json", std.json.ObjectBuilder.finish(move o).encode())?
+    Automation { slug: slug.clone(), name: one_line(name), kind, task: r.task.clone(), provider: provider.clone(), folder }
+}
+
+fn text_of(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { return x.to_owned().as_str() ?? "" }
+    ""
+}
+
+/// The automation in the folder `slug`.
+pub fn load(slug: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${freefall.py.repr(slug)}" } }
+    let folder = "${root()?}/$slug"
+    let text = std.sys.Fs.read_text("$folder/automation.json") catch { _ => fail NoAutomation { why: "there is no automation called \"$slug\"" } }
+    let v = std.json.decode<std.json.Value>(text) catch { _ => .Null }
+    let .Some(kind) = Kind.parse(text_of(v, "kind")) else { fail NoAutomation { why: "$folder/automation.json is damaged" } }
+    Automation { slug: slug.clone(), name: text_of(v, "name"), kind, task: text_of(v, "task"), provider: text_of(v, "provider"), folder }
+}
+
+/// The skill or the program itself.
+pub fn Automation.body(a: Automation) -> str needs { std.sys.Fs } fails { NoAutomation } {
+    std.sys.Fs.read_text("${a.folder}/${a.kind.file()}") catch { _ => fail NoAutomation { why: "cannot read ${a.folder}/${a.kind.file()}" } }
+}
+
+/// Every automation, by folder name. A damaged one is left out.
+pub fn all() -> Vec<Automation> needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let out: Vec<Automation> = []
+    for e in std.sys.Fs.list(root()?) catch { _ => [] } {
+        if !is_slug(e.name) { continue }
+        try { out.push(load(e.name)?) } catch { NoAutomation { .. } => {} }
+    }
+    out
+}
+
+pub fn Automation.to_json(a: Automation) -> std.json.Value {
+    let o = std.json.object()
+    o.push("slug", .Str { value: a.slug.clone() })
+    o.push("name", .Str { value: a.name.clone() })
+    o.push("kind", .Str { value: a.kind.name() })
+    o.push("task", .Str { value: a.task.clone() })
+    o.push("provider", .Str { value: a.provider.clone() })
+    o.push("folder", .Str { value: a.folder.clone() })
+    o.push("file", .Str { value: a.kind.file() })
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// Where Blood's installer puts the compiler.
+fn find_blood() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.home_dir() ?? ""
+    for path in ["$home/.blood/bin/blood", "/opt/homebrew/bin/blood", "/usr/local/bin/blood"] {
+        if std.sys.Fs.exists(path) catch { _ => false } { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// Run a script and read the lines it prints.
+pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
+    let .Some(blood) = find_blood() else {
+        fail NoAutomation { why: "this automation is a Blood program, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
+    }
+    let cmd = std.sys.command(blood)
+    for w in ["run", "${a.folder}/main.blood"] { std.sys.arg(mut cmd, w) }
+    std.sys.in_dir(mut cmd, a.folder)
+    std.sys.timeout(mut cmd, 60_000_000_000)
+    let done = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
+        _ => fail NotPlayable { why: "the script did not run, or took more than a minute" },
+    }
+    read_output(done.stdout)?
+}

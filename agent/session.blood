@@ -1,5 +1,5 @@
 /// One task given to a model: what each of its lines would do, and what it is told next. Nothing is
-/// executed here.
+/// executed here: `agent/live.blood` does that.
 namespace freefall.agent
 
 /// What Freefall would do with one line.
@@ -12,17 +12,21 @@ pub struct Answer {
 
 /// Judge one parsed line, and remember the keys it would hold.
 pub fn judge(mut g: freefall.gate.Gate, p: freefall.lines.Parsed) -> Answer {
+    let a = verdict_on(g, p)
+    if a.outcome != "refuse" && p is .Command(c) { g.note_ran(freefall.gate.Line.of(c)) }
+    a
+}
+
+/// Judge one parsed line. Nothing is remembered: it has not run yet.
+fn verdict_on(g: freefall.gate.Gate, p: freefall.lines.Parsed) -> Answer {
     match p {
         .Rejected(r) => Answer { outcome: "invalid", line: r.raw.clone(), reason: r.reason.clone() },
         .Command(c) => {
             let line = freefall.gate.Line.of(c)
             if g.check(line, []) is .Some(v) {
-                let refused = v.action == .Deny
-                if !refused { g.note_ran(line) }
-                return Answer { outcome: if refused { "refuse" } else { "ask" }, line: c.raw.clone(), reason: v.reason.clone() }
+                return Answer { outcome: if v.action == .Deny { "refuse" } else { "ask" }, line: c.raw.clone(), reason: v.reason.clone() }
             }
             let risky = g.needs_risk_check(line, [])
-            g.note_ran(line)
             Answer {
                 outcome: if risky { "score" } else { "run" },
                 line: c.raw.clone(),
@@ -58,6 +62,8 @@ pub enum End {
     Done,
     /// The model only spoke, so it waits for the user.
     Waits,
+    /// The user stopped it, or the app is gone.
+    Stopped,
 }
 
 pub struct Session {

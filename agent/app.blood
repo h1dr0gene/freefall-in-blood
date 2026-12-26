@@ -1,0 +1,184 @@
+/// The conversation with an app: one JSON object per line, on standard input and output. The app
+/// shows the screen, moves the mouse and asks the user. Everything is decided here.
+///
+/// The app starts with
+///
+///     {"type":"start","text":TASK,"provider":"ollama:NAME","base_url":"","max_turns":20}
+///
+/// or, to launch an automation, with its folder name in `automation` instead of `text`,
+/// and then only answers:
+///
+/// - `{"type":"look","turn":1}`: take a screenshot, and answer with `frame` (`image`: the JPEG or PNG
+///   in base64; `x`, `y`, `width`, `height`: the display, in points).
+/// - `{"type":"act","outcome":...,"line":...,"reason":...,"events":[...]}`: with the outcome `run`,
+///   post the events. With `score` or `ask`, ask the user first; an app may remember a yes to
+///   `score` for the task, never a yes to `ask`. Answer with `did` (`how`: `ran`, `late` when the
+///   user was asked, `declined`, or `failed` with `why`).
+///
+/// It answers nothing to `refused` (a line that does not run), `thinking`, and `end` (`how`: `done`,
+/// `waits`, `turns`, `stopped` or `error`, with a `text`). To stop at any time, the app ends this
+/// program and lets go of every key itself.
+///
+/// When `end` has `can_save`, the app may offer to make an automation, and answer with
+/// `{"type":"save","kind":"agent","name":NAME}` or the kind `code` when `can_code`. `suggest` is the
+/// kind that fits best. The answer is `saved`, with the automation and its `body`, or `not_saved`
+/// with a `text`. Otherwise the app closes standard input.
+namespace freefall.agent
+
+/// A longer line is not a screenshot.
+const MAX_LINE_BYTES: u64 = 40_000_000
+
+/// The app's side of the conversation.
+pub struct App {
+    inbox: std.bytes.Bytes,
+}
+
+/// What the app asked for.
+pub struct Start {
+    pub text: str,
+    pub provider: str,
+    pub base_url: str,
+    pub max_turns: u64,
+    /// The automation to launch, or "".
+    pub automation: str,
+}
+
+pub struct Frame {
+    pub image: freefall.model.Image,
+    pub mapping: freefall.act.Mapping,
+}
+
+/// The app is gone, or does not follow the conversation.
+pub struct NoApp {
+    pub why: str,
+}
+
+pub fn App.new() -> App { App { inbox: std.bytes.Bytes.new() } }
+
+fn text_of(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { return x.to_owned().as_str() ?? "" }
+    ""
+}
+
+fn number_of(v: std.json.Value, key: str) -> f64 {
+    if v.get_view(key) is .Some(x) { return x.to_owned().as_f64() ?? 0.0 }
+    0.0
+}
+
+/// The next object that the app sends, which must be of this type.
+fn App.hear(mut a: App, kind: str) -> std.json.Value needs { std.sys.Stdio } fails { NoApp } {
+    let scanned: u64 = 0
+    loop {
+        let n = a.inbox.len()
+        let end = std.bytes.find_byte(a.inbox.view_of(), scanned, n, 10)
+        if end < n {
+            let v = std.json.Value.parse_bytes(a.inbox.view_of()[0..end]) catch { _ => fail NoApp { why: "the app sent a line that is not JSON" } }
+            let rest = std.bytes.Bytes.new()
+            rest.push_bytes(a.inbox.view_of()[end + 1..])
+            a.inbox = rest
+            if text_of(v, "type") != kind { fail NoApp { why: "the app sent \"${text_of(v, "type")}\" instead of \"$kind\"" } }
+            return v
+        }
+        scanned = n
+        if n > MAX_LINE_BYTES { fail NoApp { why: "the app sent a line that is too long" } }
+        let got = std.sys.Stdio.read_in(mut a.inbox) catch { _ => 0 }
+        if got == 0 { fail NoApp { why: "the app is gone" } }
+    }
+}
+
+fn tell(kind: str, pairs: [(str, std.json.Value)]) needs { std.sys.Stdio } fails { NoApp } {
+    let o = std.json.object()
+    o.push("type", .Str { value: kind.clone() })
+    for p in pairs { o.push(p.0, p.1.clone()) }
+    let line = std.json.ObjectBuilder.finish(move o).encode()
+    std.sys.Stdio.write_out("$line\n") catch { _ => fail NoApp { why: "the app is gone" } }
+}
+
+pub fn App.start(mut a: App) -> Start needs { std.sys.Stdio } fails { NoApp } {
+    let v = a.hear("start")?
+    let turns = number_of(v, "max_turns")
+    Start {
+        text: text_of(v, "text"),
+        provider: text_of(v, "provider"),
+        base_url: text_of(v, "base_url"),
+        max_turns: if turns >= 1.0 && turns <= 100.0 { turns.to_u64() } else { 20 },
+        automation: text_of(v, "automation"),
+    }
+}
+
+/// What the user wants to keep of the session: a kind and a name.
+pub fn App.save_request(mut a: App) -> (str, str) needs { std.sys.Stdio } fails { NoApp } {
+    let v = a.hear("save")?
+    (text_of(v, "kind"), text_of(v, "name"))
+}
+
+/// Tell the app how saving went.
+pub fn App.saved(mut a: App, automation: std.json.Value, body: str) needs { std.sys.Stdio } fails { NoApp } {
+    tell("saved", [("automation", automation.clone()), ("body", .Str { value: body.clone() })])?
+}
+
+pub fn App.not_saved(mut a: App, why: str) needs { std.sys.Stdio } fails { NoApp } {
+    tell("not_saved", [("text", .Str { value: why.clone() })])?
+}
+
+/// Ask for a screenshot.
+pub fn App.look(mut a: App, turn: u64) -> Frame needs { std.sys.Stdio } fails { NoApp } {
+    tell("look", [("turn", std.json.Value.from_u64(turn))])?
+    let v = a.hear("frame")?
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text_of(v, "image")), .Standard) catch { _ => fail NoApp { why: "the app sent a screenshot that is not base64" } }
+    let image = freefall.model.Image.read(move bytes) catch { _ => fail NoApp { why: "the app sent a screenshot that is not a PNG or JPEG picture" } }
+    let m = freefall.act.Mapping {
+        shot_w: image.width,
+        shot_h: image.height,
+        origin_x: number_of(v, "x"),
+        origin_y: number_of(v, "y"),
+        width_pt: number_of(v, "width"),
+        height_pt: number_of(v, "height"),
+    }
+    if m.width_pt < 1.0 || m.height_pt < 1.0 { fail NoApp { why: "the app did not say how large the display is" } }
+    Frame { image: move image, mapping: m }
+}
+
+pub fn App.thinking(mut a: App) needs { std.sys.Stdio } fails { NoApp } { tell("thinking", [])? }
+
+/// Have the app carry out one step.
+pub fn App.perform(mut a: App, s: Step) -> Reply needs { std.sys.Stdio } {
+    try {
+        let refused = s.answer.outcome == "refuse" || s.answer.outcome == "invalid"
+        let events: Vec<std.json.Value> = []
+        for e in s.events { events.push(e.to_json()) }
+        tell(if refused { "refused" } else { "act" }, [
+            ("outcome", .Str { value: s.answer.outcome.clone() }),
+            ("line", .Str { value: s.answer.line.clone() }),
+            ("reason", .Str { value: s.answer.reason.clone() }),
+            ("verb", .Str { value: s.verb.clone() }),
+            ("text", .Str { value: s.text.clone() }),
+            ("events", .List { items: move events.items }),
+        ])?
+        if refused { return .Ran }
+        let v = a.hear("did")?
+        match text_of(v, "how") {
+            "ran" => .Ran,
+            "late" => .RanLate,
+            "declined" => .Declined,
+            "failed" => .Failed(text_of(v, "why")),
+            _ => .Stop,
+        }
+    } catch { NoApp { .. } => .Stop }
+}
+
+/// The kinds of automation that the session can become.
+pub struct CanSave {
+    pub code: bool,
+    pub suggest: str,
+}
+
+pub fn App.end(mut a: App, how: str, text: str, save: Option<CanSave>) needs { std.sys.Stdio } {
+    let about: Vec<(str, std.json.Value)> = [("how", .Str { value: how.clone() }), ("text", .Str { value: text.clone() })]
+    if save is .Some(c) {
+        about.push(("can_save", .Bool { value: true }))
+        about.push(("can_code", .Bool { value: c.code }))
+        about.push(("suggest", .Str { value: c.suggest.clone() }))
+    }
+    tell("end", about) catch { _ => {} }
+}
