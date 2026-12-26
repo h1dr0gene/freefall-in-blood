@@ -181,6 +181,16 @@ def shoot():
     return picture.to_jpeg(image), (x, y, wide, high)
 
 
+def right_edge() -> int:
+    """Of the main screen."""
+    d = display.Display()
+    try:
+        x, _, wide, _ = _main_screen(d)
+        return x + wide
+    finally:
+        d.close()
+
+
 def dress_panel(window) -> bool:
     """False: X11 has no window that screenshots leave out, so the panel hides for them."""
     return False

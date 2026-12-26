@@ -163,6 +163,11 @@ def shoot():
     return picture.to_jpeg(image), (0, 0, image.width, image.height)
 
 
+def right_edge() -> int:
+    """Of the main screen."""
+    return user32.GetSystemMetrics(0)
+
+
 def _hwnd(window):
     window.update_idletasks()
     return user32.GetAncestor(window.winfo_id(), 2)

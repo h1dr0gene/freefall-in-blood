@@ -347,14 +347,9 @@ class Panel(tk.Toplevel):
             self._text(self.body, said, FONT, SOFT).pack(anchor="w", pady=(10, 0))
         self.update_idletasks()
         high = self.body.winfo_reqheight() + 2
-        self.geometry(f"{self.WIDE}x{high}+{self.winfo_screenwidth_main() - self.WIDE - 16}+44")
+        self.geometry(f"{self.WIDE}x{high}+{self.system.right_edge() - self.WIDE - 16}+44")
         self.deiconify()
         self.lift()
-
-    def winfo_screenwidth_main(self) -> int:
-        return self.system_width or self.winfo_screenwidth()
-
-    system_width = 0
 
     def _text(self, parent, text: str, font: str, color: str = INK, wide: int = 0, bold: bool = False) -> tk.Label:
         text = text if len(text) <= 400 else text[:400] + "…"

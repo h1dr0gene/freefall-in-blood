@@ -118,6 +118,8 @@ jobs:
           tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall.exe
       - name: Without a sign-in, the real Codex is found and says so
         run: |
+          # Where npm puts it on a user's Windows.
+          if [ "$RUNNER_OS" = Windows ]; then npm config set prefix "$APPDATA\\npm"; fi
           npm install --silent -g @openai/codex@0.180.0
           if [ "$RUNNER_OS" = Linux ]; then export FREEFALL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
           python3 -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))" || python -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))"

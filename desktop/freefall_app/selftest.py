@@ -261,11 +261,12 @@ class SelfTest:
         through = list(answers)
         system.click_through(app.panel, False)
         self.pause(0.2)
+        click_at(*click)
         focus = app.root.focus_displayof()
         click_at(*at)
         self.check("the model cannot press Allow", not through, through)
         self.check("the user can", answers == [(True,)], answers)
-        self.check("the panel leaves the keyboard where it was", focus == app.root.focus_displayof(), str(app.root.focus_displayof()))
+        self.check("the panel leaves the keyboard where it was", focus == text and focus == app.root.focus_displayof(), str(app.root.focus_displayof()))
         del app.runner.answer
         app.runner._show("idle")
         click_at(*click)

@@ -61,7 +61,11 @@ class App:
                 job = self.jobs.get_nowait()
             except queue.Empty:
                 break
-            job()
+            try:
+                job()
+            except Exception:  # A mistake here must not leave a task running with nobody to stop it.
+                self.root.report_callback_exception(*sys.exc_info())
+                self.jobs.put(self.runner.stop)
         self.root.after(15, self._work)
 
     def in_background(self, work, then) -> None:
