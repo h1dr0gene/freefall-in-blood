@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Name to come</title>
+<meta name="claude:search" content="Product website for a free open-source desktop app in which an AI uses the mouse and keyboard, then saves the job to replay it without AI. Landing page with an animated drawing, safety rules, downloads for Mac, Windows and Linux, and questions.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Tell your computer what you want in plain words. This app does it with the mouse and keyboard, then replays it without AI. Free and open source, for Mac, Windows and Linux.">
+<meta property="og:title" content="Name to come">
+<meta property="og:description" content="Do it once with AI. Replay it without.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://h1dr0gene.github.io/freefall-in-blood/img/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="index.html">
+<link rel="alternate" hreflang="fr" href="fr.html">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in">
+<nav aria-label="Main">
+<a class="name" href="#top"><img src="img/icon.png" width="40" height="40" alt="">Name to come</a>
+<a class="page" href="#how">How it works</a>
+<a class="page" href="#safety">Safety</a>
+<a class="page" href="#today">What works today</a>
+<a href="https://github.com/h1dr0gene/freefall-in-blood">GitHub</a>
+<a href="fr.html" hreflang="fr" lang="fr">Français</a>
+</nav>
+<div class="hero" id="top">
+<div class="say">
+<h1><span>Do it once with AI.</span> <span>Replay it without.</span></h1>
+<p>Tell the app what you want, in plain words. An AI looks at your screen and uses the mouse and keyboard for you. Then keep the job, and run it again with no AI at all.</p>
+<div class="go"><a class="btn" id="main-download" href="#download" data-for="Get it for *">Get the app</a><a href="#download">Mac, Windows and Linux</a></div>
+<p class="small">Free and open source. This is an early test version: <a href="#today">see what works today</a>.</p>
+</div>
+<figure class="stage play" id="stage">
+<div class="modes"><button type="button" id="mode-ai" aria-pressed="true">First time, with AI</button><button type="button" id="mode-replay" aria-pressed="false">Next times, without</button></div>
+<svg viewBox="0 0 680 470" role="img" aria-label="Drawing: a pointer opens a notes app and types a Monday checklist, while each step is kept in a list.">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4b1f63"/><stop offset="1" stop-color="#d6476a"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd08a"/><stop offset="1" stop-color="#ff7d4d"/></linearGradient></defs>
+<rect width="680" height="470" fill="url(#sky)"/>
+<circle cx="560" cy="250" r="92" fill="url(#sun)"/>
+<path d="M0 330C120 250 220 300 330 320S560 250 680 300V470H0Z" fill="#8d2f63"/>
+<path d="M0 385C150 320 260 390 400 370S600 330 680 365V470H0Z" fill="#5c2154"/>
+<path d="M0 430C200 390 330 440 480 420S640 405 680 415V470H0Z" fill="#371540"/>
+<path d="M56 404C58 365 110 375 128 326" fill="none" stroke="#ff6a33" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round" opacity=".9"/>
+<g class="note"><rect x="66" y="52" width="350" height="290" rx="14" fill="#1f0b2a" opacity=".35"/><rect x="58" y="42" width="350" height="290" rx="14" fill="#fffaf5"/><path d="M58 56a14 14 0 0 1 14-14h322a14 14 0 0 1 14 14v26H58Z" fill="#f3e1d6"/><circle cx="80" cy="62" r="5.5" fill="#d9b9a8"/><circle cx="98" cy="62" r="5.5" fill="#d9b9a8"/><circle cx="116" cy="62" r="5.5" fill="#d9b9a8"/>
+<text x="84" y="128" font-size="27" font-weight="800" fill="#2a1238">Monday checklist</text></g>
+<g font-size="20" fill="#2a1238"><g class="l1"><rect x="85" y="158" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="174">Plan the week</text></g>
+<g class="l2"><rect x="85" y="200" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="216">Reply to clients</text></g>
+<g class="l3"><rect x="85" y="242" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="258">Send the invoices</text></g></g>
+<rect x="448" y="42" width="206" height="210" rx="14" fill="#2a1238"/>
+<text x="468" y="75" font-size="17" font-weight="700" fill="#fff">Steps</text>
+<g class="on"><rect x="566" y="58" width="70" height="25" rx="12.5" fill="#ff6a33"/><text x="601" y="76" font-size="14.5" font-weight="750" text-anchor="middle" fill="#2a1238">AI on</text></g>
+<g class="off"><rect x="566" y="58" width="70" height="25" rx="12.5" fill="none" stroke="#c9b2d4" stroke-width="1.5"/><text x="601" y="76" font-size="14.5" font-weight="650" text-anchor="middle" fill="#e8dbee">no AI</text></g>
+<g font-size="16.5" fill="#fff"><g class="k1"><path d="m469 113 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="119">Open the notes</text></g><g class="k2"><path d="m469 153 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="159">Make a new note</text></g><g class="k3"><path d="m469 193 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="199">Type the list</text></g></g>
+<rect x="24" y="398" width="250" height="56" rx="16" fill="#fff" opacity=".22"/><rect x="38" y="408" width="36" height="36" rx="9" fill="#ffd08a"/><path d="M47 419h18M47 426h18M47 433h11" stroke="#8a4a12" stroke-width="3"/><rect x="86" y="408" width="36" height="36" rx="9" fill="#f7a6b8"/><circle cx="104" cy="426" r="9" fill="#8d2f63"/><rect x="134" y="408" width="36" height="36" rx="9" fill="#fffaf5"/><path d="m140 418 12 10 12-10" fill="none" stroke="#5c2154" stroke-width="3"/><rect x="182" y="408" width="36" height="36" rx="9" fill="#c98be0"/><path d="M192 436v-9m8 9v-18m8 18v-13" stroke="#371540" stroke-width="4"/><rect x="230" y="408" width="30" height="36" rx="9" fill="#ff6a33"/>
+<g class="cur"><path d="M322 244l44 17-19 8-8 19Z" fill="#ff6a33" stroke="#2a1238" stroke-width="3.5" stroke-linejoin="round"/></g>
+</svg>
+<figcaption>A drawing of the idea, not a recording of the app.</figcaption>
+</figure>
+</div>
+</div></header>
+
+<main>
+<section class="band" id="how"><div class="in">
+<div class="head"><h2>Ask, watch, keep</h2><p class="soft">You need no code. You write what you want, as you would to a colleague.</p></div>
+<ol class="steps">
+<li><div class="shot"><ul class="asks"><li>“Open my notes and type my Monday checklist.”</li><li>“Put this month's invoices in one folder.”</li></ul></div><h3>Ask in plain words</h3><p>Connect the AI you like, type a job, press Start. These are examples of what to ask.</p></li>
+<li><div class="shot"><img src="img/ask-click.png" width="340" height="143" alt="The app asks “Allow this action?” before a click, with the buttons Allow, No and Stop."></div><h3>Watch it work</h3><p>It asks before each click and each text, and shows you the place. Press Esc to stop everything.</p></li>
+<li><div class="shot cut"><img src="img/keep.png" width="660" height="245" alt="The end of a job in the app, with the question “Automate this session?”"></div><h3>Keep the job</h3><p>At the end, give it a name. Next time, click Launch to do it again.</p></li>
+</ol>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<div class="head"><h2>Two ways to keep a job</h2><p class="soft">The app advises one at the end of each job. You choose.</p></div>
+<div class="two">
+<div><h3>The same steps, without AI</h3><p>It repeats exactly what was done. It does not look at the screen, so windows must be in the same place.</p>
+<dl><div><dt>Uses an AI</dt><dd>No</dd></div><div><dt>If a window moved</dt><dd>It can miss</dd></div><div><dt>Best for</dt><dd>Keyboard jobs that never change</dd></div></dl></div>
+<div><h3>A recipe the AI follows</h3><p>It keeps the goal and the steps in words. The AI reads them again and looks at the screen as it goes.</p>
+<dl><div><dt>Uses an AI</dt><dd>Yes, each time</dd></div><div><dt>If a window moved</dt><dd>It can cope</dd></div><div><dt>Best for</dt><dd>Jobs where the screen changes</dd></div></dl></div>
+</div>
+<div class="wide"><img src="img/automations.png" width="680" height="265" alt="The Automations tab with two saved jobs, each with the buttons Launch, Open and Delete."></div>
+</div></section>
+
+<section class="band safe" id="safety"><div class="in">
+<div><h2>You stay in charge</h2>
+<figure><img src="img/ask-danger.png" width="340" height="120" alt="The app warns “quits or closes: cmd+q” and waits for Allow or No."><figcaption>The real app on a Mac, asking before it closes something.</figcaption></figure></div>
+<ul>
+<li><h3>Risky actions always ask</h3><p>Sending, deleting and closing need your yes, even in a job you kept. Commands known to be dangerous are refused.</p></li>
+<li><h3>Esc stops everything</h3><p>No more clicks, no more typing, and no key stays held down.</p></li>
+<li><h3>You choose who sees your screen</h3><p>Pictures of your screen go only to the AI you chose. With an AI that runs on your computer, they never leave it. Known password managers are hidden.</p></li>
+<li><h3>Stay in front of it</h3><p>This is young software that controls your computer, and an AI can be wrong. Start with small jobs.</p></li>
+</ul>
+</div></section>
+
+<section class="band now" id="today"><div class="in">
+<div class="head"><h2>What works today</h2><p>On 26 December 2026. This is a test version, so here is the plain truth.</p></div>
+<div class="cols">
+<div><h3>Tested on Mac, Windows and Linux</h3><ul><li>Seeing the screen, clicking and typing</li><li>Asking first, and stopping with Esc</li><li>Keeping a job and running it again</li></ul></div>
+<div><h3>Built, not yet tried for real</h3><ul><li>A whole job with a real AI: so far, the tests use a pretend one</li><li>Your ChatGPT subscription, Ollama, OpenAI and OpenRouter</li></ul></div>
+<div><h3>Being built</h3><ul><li>A much simpler first start</li><li>Claude, Gemini and other AIs</li><li>Talking to it instead of typing</li></ul></div>
+</div>
+</div></section>
+
+<section class="band" id="download"><div class="in">
+<div class="head"><h2>Get the app</h2><p class="soft">The app is not signed by Apple or Microsoft yet, so your computer warns you the first time. Here is what to click.</p></div>
+<div class="cols">
+<div class="sys" id="mac"><h3>Mac</h3><p class="soft">Apple chip (M1 or later), macOS 15 or later</p><a class="btn" data-app="Mac" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Download for Mac</a><ol><li>Open the file and move the app to Applications.</li><li>Open it. When macOS refuses, click Done.</li><li>In System Settings, Privacy &amp; Security, click Open Anyway.</li><li>Allow the two rights it asks for, then quit and open it again.</li></ol></div>
+<div class="sys" id="windows"><h3>Windows</h3><p class="soft">Windows 10 or 11</p><a class="btn" data-app="Windows" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Download for Windows</a><ol><li>Right-click the file and choose Extract All.</li><li>Open the app in the new folder.</li><li>If Windows warns you, click More info, then Run anyway.</li></ol></div>
+<div class="sys" id="linux"><h3>Linux</h3><p class="soft">Ubuntu 24.04, Debian 13 or later, Intel or AMD, X11 session</p><a class="btn" data-app="Linux" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Download for Linux</a><ol><li>Extract the file.</li><li>Run <code>install.sh</code> to add it to your apps menu.</li><li>On Ubuntu, choose “Ubuntu on Xorg” when you sign in.</li></ol></div>
+</div>
+<p class="after">Then connect an AI in Settings. For now, a ChatGPT subscription also needs a small tool called Codex. The <a href="https://github.com/h1dr0gene/freefall-in-blood/blob/reecriture-coeur/INSTALL.md">install guide</a> explains it.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in faq">
+<h2>Questions</h2>
+<div>
+<details open><summary>Is it free?</summary><p>Yes. The app is free and its code is open. The AI you connect may cost money: a subscription or a key is billed by its maker. Ollama is free and runs on your computer. A job replayed without AI uses none of that.</p></details>
+<details><summary>Which AI should I connect?</summary><p>Your ChatGPT subscription if you have one, or Ollama to keep everything on your computer, with a model that reads pictures. You can also use an OpenAI or OpenRouter key. For a key, set a low spending limit: the part of the app that protects that connection is new and no outside expert has checked it.</p></details>
+<details><summary>What does a kept job contain?</summary><p>The steps, and everything that was typed. It stays on your computer. Read it before you share it, and never keep a job in which a password was typed.</p></details>
+<details><summary>Where does it come from?</summary><p>It is a rewrite of <a href="https://github.com/walidboulanouar/freefall">Freefall</a>, an open-source project. Its core is written in <a href="https://github.com/anomalyco/blood">Blood</a>, a new programming language. The windows are in Swift on Mac and Python on Windows and Linux.</p></details>
+<details><summary>Something went wrong. Where do I say it?</summary><p>Write it on the <a href="https://github.com/h1dr0gene/freefall-in-blood/issues">problems page on GitHub</a>, with your system and what you asked for. Everyone can read that page, so leave out private details.</p></details>
+</div>
+</div></section>
+</main>
+
+<footer><div class="in"><p>Free software under the MIT license, based on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>, also MIT.</p><div class="links"><a href="https://github.com/h1dr0gene/freefall-in-blood">GitHub</a><a href="#download">Download</a><a href="fr.html">Français</a></div></div></footer>
+<script src="site.js"></script>
+</body>
+</html>
