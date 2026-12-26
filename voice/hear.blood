@@ -134,14 +134,27 @@ fn answer_of(cmd: std.sys.Command, is_cancelled: () -> bool) -> str needs { std.
     let child = std.sys.spawn_io(cmd, options) catch { _ => fail NotHeard { why: .Failed, detail: "the speech program did not start" } }
     let out = std.bytes.Bytes.new()
     let until = std.sys.Clock.now() + MOST_SECONDS * SECOND
-    loop {
+    let end: Option<std.sys.Exit> = .None
+    // It may close its output and still run: only its end counts.
+    let is_closed = false
+    while end is .None {
         if is_cancelled() {
             std.sys.IoChild.abort(move child)
             fail not_heard(.Cancelled)
         }
         if std.sys.Clock.now() > until || out.len() > 1_000_000 {
             std.sys.IoChild.abort(move child)
-            fail NotHeard { why: .Failed, detail: "the speech program took more than $MOST_SECONDS seconds" }
+            fail NotHeard { why: .Failed, detail: "the speech program took more than $MOST_SECONDS seconds, or said too much" }
+        }
+        if is_closed {
+            end = std.sys.IoChild.wait_within(mut child, SECOND / 20) catch {
+                std.sys.IoError { kind, .. } => {
+                    if kind == .TimedOut { continue }
+                    std.sys.IoChild.abort(move child)
+                    fail NotHeard { why: .Failed, detail: "the speech program was lost" }
+                }
+            }
+            continue
         }
         let got = std.sys.IoChild.read_stdout_within(mut child, mut out, SECOND / 20) catch {
             std.sys.IoError { kind, .. } => {
@@ -149,11 +162,12 @@ fn answer_of(cmd: std.sys.Command, is_cancelled: () -> bool) -> str needs { std.
                 0
             }
         }
-        if got == 0 { break }
+        is_closed = got == 0
     }
-    let end = std.sys.IoChild.wait(move child) catch { _ => fail NotHeard { why: .Failed, detail: "the speech program was lost" } }
+    // It has ended: this only lets go of it.
+    let _ = std.sys.IoChild.close_exit(move child) catch { _ => .Unknown }
     let text = std.text.from_utf8_lossy(out.view_of())
-    if end is .Code { code } && code == 0 { return text }
+    if end is .Some(.Code { code }) && code == 0 { return text }
     fail NotHeard { why: .Failed, detail: "the speech program failed: ${last_line(text)}" }
 }
 

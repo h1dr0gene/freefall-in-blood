@@ -160,7 +160,7 @@ class Reading:
         self.process = subprocess.Popen([brain.program(), "voice", "hear"], env=brain.environment({}), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **brain.HIDDEN)
 
     def answer(self) -> dict:
-        late = threading.Timer(120, self.process.kill)
+        late = threading.Timer(120, self._give_up)
         late.daemon = True
         late.start()
         try:
@@ -175,6 +175,14 @@ class Reading:
         finally:
             late.cancel()
             self.cancel()
+
+    def _give_up(self) -> None:
+        """The brain stops the speech program itself, so it gets a chance to."""
+        threading.Thread(target=self.cancel, daemon=True).start()
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
 
     def cancel(self) -> None:
         """Returns once the speech program has stopped and the sound is removed."""

@@ -164,6 +164,13 @@ class VoiceTest(SelfTest):
         self.until(lambda: len(heard) == 2, 90)
         self.check("both are read", "bloc" in heard.get("bonjour.wav", "").lower() and "pays" in heard.get("personne.wav", "").lower() and not recordings(), heard)
 
+        # What the app does when an answer takes too long.
+        late = voice.Reading(samples("personne.wav") * 8)
+        threading.Thread(target=late.answer, daemon=True).start()
+        runs = self.until(lambda: recordings() and speech_program_runs(), 20)
+        late._give_up()
+        self.check("a reading that the app gives up leaves nothing", runs and not recordings() and not speech_program_runs(), recordings())
+
         (folder.parent / "recording-1-1.wav").write_bytes(b"RIFF")
         voice.ask_brain("forget")
         self.check("what a crash left is removed at the next start", not recordings(), recordings())

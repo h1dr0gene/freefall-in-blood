@@ -133,7 +133,11 @@ final class VoiceReading {
         let started = !isCancelled && (try? process.run()) != nil
         lock.unlock()
         guard started else { return VoiceAnswer(why: "failed") }
-        let late = DispatchWorkItem { [process] in process.terminate() }
+        // The brain stops the speech program itself, so it gets a chance to before it is stopped.
+        let late = DispatchWorkItem { [self] in
+            DispatchQueue.global().async { self.cancel() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if self.process.isRunning { self.process.terminate() } }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: late)
         defer { late.cancel() }
         // A piece at a time, so that `cancel` can come between.

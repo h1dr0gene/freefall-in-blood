@@ -21,7 +21,13 @@ SLOW = """#!/bin/sh
 for last in "$@"; do :; done
 ls -l "$last" | cut -c1-10 > "../../../mode"
 echo "$$ $last" >> ../../../started
+if [ -e ../../../mute ]; then
+  echo '{"text": " Bonjour."}'
+  exec > /dev/null
+  touch ../../../closed
+fi
 while [ ! -e ../../../go ]; do sleep 0.05; done
+[ ! -e ../../../mute ] || exit 0
 echo '{"text": " Bonjour."}'
 """
 SOUND = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + 32000, b"WAVEfmt ", 16, 1, 1, 16000, 32000, 2, 16, b"data", 32000) + struct.pack("<2h", 3000, -3000) * 8000
@@ -78,7 +84,7 @@ def runs(pid):
 
 
 def again():
-    for name in ("started", "go"):
+    for name in ("started", "go", "mute", "closed"):
         (home / name).unlink(missing_ok=True)
 
 
@@ -97,6 +103,31 @@ try:
     p.wait(5)
     assert not runs(pid) and not recordings()
     ok(f"a cancelled reading stops the speech program and removes the sound ({time.monotonic() - began:.2f} s)")
+
+    # Cancelled once the speech program closed its output, but did not end.
+    again()
+    (home / "mute").touch()
+    p = hear()
+    [(pid, name)] = started(1)
+    until((home / "closed").exists)
+    time.sleep(0.3)
+    assert runs(pid) and len(recordings()) == 1 and p.poll() is None
+    began = time.monotonic()
+    p.stdin.close()
+    assert json.loads(p.stdout.read()) == {"why": "cancelled", "detail": ""}
+    p.wait(5)
+    assert not runs(pid) and not recordings()
+    ok(f"the same when it had already answered, but not ended ({time.monotonic() - began:.2f} s)")
+    again()
+    (home / "mute").touch()
+    p = hear()
+    started(1)
+    until((home / "closed").exists)
+    (home / "go").touch()
+    assert json.loads(p.stdout.readline()) == {"text": "Bonjour."}
+    p.wait(5)
+    assert not recordings()
+    ok("an answer counts once the speech program has ended")
 
     # A fresh one works, although the app keeps the input open.
     again()
@@ -157,5 +188,19 @@ try:
         assert json.loads(out)["why"] == why
     assert not (home / "started").exists() and not recordings()
     ok("a sound that is not whole is not read")
+
+    # Nobody cancels, and the speech program never ends, with its output open or closed.
+    again()
+    open_, began = hear(), time.monotonic()
+    started(1)
+    (home / "mute").touch()
+    closed = hear()
+    both = started(2)
+    until((home / "closed").exists)
+    for p in (open_, closed):
+        assert json.loads(p.stdout.readline())["why"] == "failed"
+        p.wait(5)
+    assert not recordings() and not any(runs(pid) for pid, _ in both) and 85 < time.monotonic() - began < 100
+    ok(f"a speech program that hangs is stopped, and the sound removed ({time.monotonic() - began:.0f} s)")
 finally:
     shutil.rmtree(home, ignore_errors=True)
