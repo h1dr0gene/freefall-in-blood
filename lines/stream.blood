@@ -1,0 +1,137 @@
+/// Commands out of a reply that is still arriving: each line is parsed the moment it ends, so the
+/// first click can run before the model has finished writing.
+namespace freefall.lines
+
+/// How a model writes coordinates.
+@derive(Copy, Eq, Show)
+pub enum Space {
+    Pixels
+    /// A grid of 0 to 1000 on each side, whatever the screenshot size.
+    Grid
+}
+
+/// Some models write their reasoning into the reply between these tags. It is skipped, never run.
+pub const THINK_OPEN: str = "<think>"
+pub const THINK_CLOSE: str = "</think>"
+pub const THINK_UNCLOSED: str = "the reply ended inside this thinking block, so nothing after it ran. Keep the thinking short, close it with </think>, then write the command lines"
+
+/// A parser that cannot work: grid coordinates need the size of the screenshot.
+@derive(Copy, Show)
+pub struct NoFrameSize {}
+
+pub struct LineParser {
+    pub bounds: Bounds
+    pub space: Space
+    pub elements: Option<Elements>
+    pub windows_keys: bool
+    /// The start of a line that has not ended yet.
+    pub buffer: str
+    /// Commands and refusals so far.
+    pub count: i64
+    pub in_fence: bool
+    pub thinking: bool
+    /// Lines that were not commands.
+    pub prose: Vec<str>
+}
+
+pub fn LineParser.new(bounds: Bounds, space: Space, move elements: Option<Elements>, windows_keys: bool) -> LineParser fails { NoFrameSize } {
+    if space == .Grid {
+        let .Some(s) = bounds.size() else { fail NoFrameSize {} }
+        if s.x <= 0 || s.y <= 0 { fail NoFrameSize {} }
+    }
+    LineParser {
+        bounds, space, elements: move elements, windows_keys,
+        buffer: "", count: 0, in_fence: false, thinking: false, prose: [],
+    }
+}
+
+/// Add text from the model and get the commands of every line it completed.
+pub fn LineParser.feed(mut p: LineParser, chunk: str) -> Vec<Parsed> {
+    p.buffer.push(chunk)
+    let text = std.mem.take(mut p.buffer)
+    let out: Vec<Parsed> = []
+    let from: u64 = 0
+    while true {
+        let end = text.find_from("\n", from) catch { NotFound { .. } => break }
+        if p.read_line(text[from..end].clone()) is .Some(r) { out.push(r.clone()) }
+        from = end + 1
+    }
+    p.buffer = text[from..].clone()
+    out
+}
+
+/// The reply is over: read what is left as a last line.
+pub fn LineParser.flush(mut p: LineParser) -> Vec<Parsed> {
+    let line = std.mem.take(mut p.buffer)
+    let out: Vec<Parsed> = []
+    if !freefall.py.strip(line).is_empty() {
+        if p.read_line(line) is .Some(r) { out.push(r.clone()) }
+    }
+    if p.thinking {
+        // Nothing of an unclosed block ran, and the model is told why.
+        p.thinking = false
+        out.push(.Rejected(Rejected { raw: THINK_OPEN, reason: THINK_UNCLOSED, index: p.count }))
+        p.count += 1
+    }
+    out
+}
+
+/// What is left of the line once its thinking is dropped, or `.None` when the block goes on.
+fn LineParser.after_thinking(mut p: LineParser, line: str) -> Option<str> {
+    let rest = line.clone()
+    while p.thinking || freefall.py.strip(rest).starts_with(THINK_OPEN) {
+        let end = rest.find(THINK_CLOSE) catch {
+            NotFound { .. } => {
+                p.thinking = true
+                return .None
+            }
+        }
+        p.thinking = false
+        rest = rest[end + THINK_CLOSE.len()..].clone()
+    }
+    .Some(rest)
+}
+
+fn is_fence_tag(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+fn LineParser.read_line(mut p: LineParser, whole: str) -> Option<Parsed> {
+    let .Some(line) = p.after_thinking(whole) else { return .None }
+    let stripped = freefall.py.strip(line)
+    let body = line.clone()
+    if stripped.starts_with("```") {
+        p.in_fence = !p.in_fence
+        let from: u64 = 0
+        while from < stripped.len() && stripped.byte(from) == '`' { from += 1 }
+        body = freefall.py.strip(stripped[from..])
+        // A language name after the marks is not a command; "```click 1 2" is one.
+        if body.is_empty() || (is_fence_tag(body) && !is_verb(freefall.py.lower(body))) { return .None }
+    }
+    let parsed = p.parse(body)
+    if parsed.is_none() {
+        if !stripped.is_empty() { p.prose.push(stripped) }
+        return .None
+    }
+    p.count += 1
+    parsed
+}
+
+fn LineParser.parse(p: LineParser, line: str) -> Option<Parsed> {
+    if p.space == .Pixels { return parse_line(line, p.bounds, p.count, p.elements, p.windows_keys) }
+    let grid = Bounds { width: .Some(GRID + 1), height: .Some(GRID + 1) }
+    let parsed = parse_line(line, grid, p.count, p.elements, p.windows_keys)
+    let size = p.bounds.size() ?? Point { x: 1, y: 1 }
+    if parsed is .Some(.Command(c)) {
+        let written = c.as_written()
+        let cmd = try { grid_to_frame(c.clone(), size.x, size.y)? } catch {
+            Bad { reason } => return .Some(.Rejected(Rejected { raw: written, reason, index: p.count })),
+        }
+        return .Some(.Command(cmd))
+    }
+    parsed
+}

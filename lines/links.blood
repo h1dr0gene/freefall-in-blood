@@ -1,0 +1,304 @@
+/// Which names and links `open` accepts. A plain app or folder name passes; a link must be HTTP,
+/// HTTPS or a mail draft. The checks match Python's `urllib.parse`, which the original relies on.
+/// Nothing here touches the network.
+namespace freefall.lines
+
+pub const LINK_REFUSED: str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft"
+pub const LINK_INVALID: str = "open_invalid_url: check the address and encode spaces as %20"
+pub const PATH_REFUSED: str = "open_path_refused: open a folder on this computer, not a program, a network share or a device"
+
+/// Programs, scripts, installers and shortcuts: `open` never runs one from a `~` path.
+const PROGRAMS: [str; 22] = [
+    ".exe", ".bat", ".cmd", ".ps1", ".lnk", ".msi", ".msp", ".com", ".scr", ".pif", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".hta", ".cpl", ".msc", ".reg", ".url", ".appref-ms",
+]
+
+/// Windows drops trailing dots and spaces, so `setup.exe.` counts as `setup.exe`.
+fn is_program(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    let end = low.len()
+    while end > 0 && (low.byte(end - 1) == '.' || low.byte(end - 1) == ' ') { end -= 1 }
+    for ext in PROGRAMS {
+        if low[..end].ends_with(ext) { return true }
+    }
+    false
+}
+
+fn is_slash(b: u8) -> bool { b == '\\' || b == '/' }
+
+/// Why `open` refuses `name`, or `.None` when it is fine.
+pub fn link_error(raw: str) -> Option<str> {
+    let name = freefall.py.strip(raw)
+    if name.len() >= 2 && is_slash(name.byte(0)) && is_slash(name.byte(1)) {
+        return .Some(PATH_REFUSED)
+    }
+    if name == "~" || name.starts_with("~/") || name.starts_with("~\\") {
+        return if is_program(name) { .Some(PATH_REFUSED) } else { .None }
+    }
+    let .Some(colon) = scheme_end(name) else { return .None }
+    let scheme = std.text.ascii_lower_str(name[..colon].clone())
+    if scheme != "http" && scheme != "https" && scheme != "mailto" { return .Some(LINK_REFUSED) }
+    if has_bad_char(name) || !freefall.py.is_printable(unquote_url(name)) || !url_ok(name, colon, scheme) {
+        return .Some(LINK_INVALID)
+    }
+    .None
+}
+
+/// Where the colon of `scheme:` is.
+fn scheme_end(name: str) -> Option<u64> {
+    if name.is_empty() || !std.text.is_ascii_alpha(name.byte(0)) { return .None }
+    let i: u64 = 1
+    while i < name.len() {
+        let b = name.byte(i)
+        if b == ':' { return .Some(i) }
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '.' || b == '-') { return .None }
+        i += 1
+    }
+    .None
+}
+
+fn has_bad_char(name: str) -> bool {
+    let cs = freefall.py.chars(name)
+    for i in 0..cs.len() {
+        let c = cs[i]
+        if freefall.py.is_space(c) || c == '\\' || c == '"' || c == '<' || c == '>' { return true }
+        if c == '%' && !(i + 2 < cs.len() && freefall.py.is_hex(cs[i + 1]) && freefall.py.is_hex(cs[i + 2])) {
+            return true
+        }
+    }
+    false
+}
+
+fn hex_value(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+/// `urllib.parse.unquote`: each run of ASCII has its escapes decoded together as UTF-8, and bytes
+/// that are not UTF-8 become U+FFFD.
+pub fn unquote_url(s: str) -> str {
+    let out: str = ""
+    let run: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 128 {
+            if !run.is_empty() {
+                out.push(std.text.from_utf8_lossy(run))
+                run.clear()
+            }
+            let d = s.decode_char(i)
+            out.push_char(d.c)
+            i += d.len
+            continue
+        }
+        if b == '%' && i + 2 < s.len() && hex_value(s.byte(i + 1)) is .Some(hi) {
+            if hex_value(s.byte(i + 2)) is .Some(lo) {
+                run.push(hi * 16 + lo)
+                i += 3
+                continue
+            }
+        }
+        run.push(b)
+        i += 1
+    }
+    if !run.is_empty() { out.push(std.text.from_utf8_lossy(run)) }
+    out
+}
+
+/// The first place in `s` where one of the bytes in `any` is, or the end.
+fn find_any(s: str, any: str) -> u64 {
+    for i in 0..s.len() {
+        for j in 0..any.len() {
+            if s.byte(i) == any.byte(j) { return i }
+        }
+    }
+    s.len()
+}
+
+fn has_byte(s: str, b: u8) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == b { return true }
+    }
+    false
+}
+
+fn url_ok(name: str, colon: u64, scheme: str) -> bool {
+    let url: str = name[colon + 1..].clone()
+    let netloc: str = ""
+    if url.starts_with("//") {
+        let end = 2 + find_any(url[2..], "/?#")
+        netloc = url[2..end].clone()
+        url = url[end..].clone()
+        let opens = has_byte(netloc, '[')
+        if opens != has_byte(netloc, ']') || (opens && !brackets_ok(netloc)) { return false }
+    }
+    url = url[..find_any(url, "#")].clone()
+    let q = find_any(url, "?")
+    let query: str = if q < url.len() { url[q + 1..].clone() } else { "" }
+    url = url[..q].clone()
+    for c in netloc.chars() {
+        if freefall.py.hides_url_delimiter(c) { return false }
+    }
+    if scheme == "mailto" {
+        // Only ordinary draft fields, never options of the mail program.
+        if name[7..].starts_with("//") || has_byte(name, '#') || !is_mail_address(url) { return false }
+        if query.is_empty() { return true }
+        for field in query.split("&") {
+            let eq = find_any(field, "=")
+            if eq == field.len() { return false }
+            let key = freefall.py.lower(field[..eq])
+            if key != "subject" && key != "body" { return false }
+        }
+        return true
+    }
+    host_ok(netloc)
+}
+
+/// `[^@/:,;?&%]+@[\w.-]+`, the whole text.
+fn is_mail_address(s: str) -> bool {
+    let cs = freefall.py.chars(s)
+    let i: u64 = 0
+    while i < cs.len() && cs[i] != '@' {
+        let c = cs[i]
+        if c == '/' || c == ':' || c == ',' || c == ';' || c == '?' || c == '&' || c == '%' { return false }
+        i += 1
+    }
+    if i == 0 || i + 1 >= cs.len() { return false }
+    for j in i + 1..cs.len() {
+        if !(freefall.py.is_word(cs[j]) || cs[j] == '.' || cs[j] == '-') { return false }
+    }
+    true
+}
+
+fn all_digits(s: str) -> bool {
+    for i in 0..s.len() {
+        if !std.text.is_ascii_digit(s.byte(i)) { return false }
+    }
+    true
+}
+
+fn host_ok(netloc: str) -> bool {
+    if has_byte(netloc, '@') || has_byte(netloc, '%') || netloc.ends_with(":") { return false }
+    let host: str = ""
+    let port: str = ""
+    let open = find_any(netloc, "[")
+    if open < netloc.len() {
+        let inner: str = netloc[open + 1..].clone()
+        let close = find_any(inner, "]")
+        host = inner[..close].clone()
+        let after: str = if close < inner.len() { inner[close + 1..] } else { "" }
+        let c = find_any(after, ":")
+        if c < after.len() { port = after[c + 1..].clone() }
+    } else {
+        let c = find_any(netloc, ":")
+        host = netloc[..c].clone()
+        if c < netloc.len() { port = netloc[c + 1..].clone() }
+    }
+    if host.is_empty() { return false }
+    if port.is_empty() { return true }
+    // Python's int() refuses more than 4,300 digits.
+    if port.len() > 4300 || !all_digits(port) { return false }
+    let zeros: u64 = 0
+    while zeros < port.len() && port.byte(zeros) == '0' { zeros += 1 }
+    if port.len() - zeros > 5 { return false }
+    let n = std.num.parse_u64(port[zeros..]) ?? 0
+    n >= 1 && n <= 65535
+}
+
+fn brackets_ok(netloc: str) -> bool {
+    let at: u64 = 0
+    for i in 0..netloc.len() {
+        if netloc.byte(i) == '@' { at = i + 1 }
+    }
+    let rest: str = netloc[at..].clone()
+    let open = find_any(rest, "[")
+    let host: str = ""
+    if open == rest.len() {
+        host = rest[..find_any(rest, ":")].clone()
+    } else {
+        if open > 0 { return false }
+        let inner: str = rest[1..].clone()
+        let close = find_any(inner, "]")
+        if close + 1 < inner.len() && inner.byte(close + 1) != ':' { return false }
+        host = inner[..close].clone()
+    }
+    if host.starts_with("v") || host.starts_with("V") {
+        // A future IP version: `v1.x`.
+        let i: u64 = 1
+        while i < host.len() && hex_value(host.byte(i)).is_some() { i += 1 }
+        return i > 1 && i + 1 < host.len() && host.byte(i) == '.' && !has_byte(host, '\n')
+    }
+    ipv4(host).is_none() && is_ipv6(host)
+}
+
+/// Four decimal numbers without leading zeros.
+fn ipv4(s: str) -> Option<u32> {
+    let parts = s.split(".")
+    if parts.len() != 4 { return .None }
+    let out: u32 = 0
+    for p in parts {
+        if p.is_empty() || p.len() > 3 || !all_digits(p) || (p.len() > 1 && p.byte(0) == '0') { return .None }
+        let v = std.num.parse_u64(p) ?? 999
+        if v > 255 { return .None }
+        out = out * 256 + v.to_u32()
+    }
+    .Some(out)
+}
+
+fn is_hextet(p: str) -> bool {
+    if p.is_empty() || p.len() > 4 { return false }
+    for i in 0..p.len() {
+        if hex_value(p.byte(i)).is_none() { return false }
+    }
+    true
+}
+
+fn is_ipv6(s: str) -> bool {
+    if s.is_empty() || has_byte(s, '%') { return false }
+    let parts = s.split(":")
+    if parts.len() < 3 { return false }
+    let last = parts.len() - 1
+    if has_byte(parts[last], '.') {
+        // The last 32 bits may be written as an IPv4 address: two groups.
+        if ipv4(parts[last]).is_none() { return false }
+        parts.truncate(last)
+        parts.push("0")
+        parts.push("0")
+    }
+    let n = parts.len()
+    if n > 9 { return false }
+    let skip: Option<u64> = .None
+    for i in 1..n - 1 {
+        if parts[i].is_empty() {
+            if skip.is_some() { return false }
+            skip = .Some(i)
+        }
+    }
+    let high: u64 = 8
+    let low: u64 = 0
+    if skip is .Some(at) {
+        high = at
+        low = n - at - 1
+        if parts[0].is_empty() {
+            if high > 1 { return false }
+            high = 0
+        }
+        if parts[n - 1].is_empty() {
+            if low > 1 { return false }
+            low = 0
+        }
+        if high + low + 1 > 8 { return false }
+    } else if n != 8 {
+        return false
+    }
+    for i in 0..high {
+        if !is_hextet(parts[i]) { return false }
+    }
+    for i in n - low..n {
+        if !is_hextet(parts[i]) { return false }
+    }
+    true
+}

@@ -1,0 +1,315 @@
+/// Every line, reply and key name in Freefall's own fixture, checked against what its Python brain
+/// answered. `fixtures/lines_cases.json.gz` is the file the original ships for its Rust port.
+namespace freefall.lines
+
+/// Same JSON, whatever the order of the keys.
+fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.is_object() && b.is_object() {
+        if a.len() != b.len() { return false }
+        return match a {
+            .Object { keys, values } => {
+                let ok = true
+                for i in 0..keys.len() {
+                    match b.get_view(keys.get(i)) {
+                        .Some(v) => { if !same_json(values.get(i), v) { ok = false } }
+                        .None => ok = false,
+                    }
+                }
+                ok
+            }
+            _ => false,
+        }
+    }
+    if a.is_array() && b.is_array() {
+        if a.len() != b.len() { return false }
+        for i in 0..a.len() {
+            if a.at_view(i) is .Some(x) {
+                if b.at_view(i) is .Some(y) {
+                    if !same_json(x, y) { return false }
+                }
+            }
+        }
+        return true
+    }
+    a.encode() == b.encode()
+}
+
+fn load_fixture(name: str) -> std.json.Value needs { std.sys.Fs } {
+    let packed = std.sys.Fs.read("fixtures/$name") catch { _ => [] }
+    let bytes = std.compress.gzip.decompress(packed, 64_000_000) catch { _ => [] }
+    std.json.Value.parse_bytes(bytes) catch { _ => .Null }
+}
+
+fn field(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn item(v: std.json.Value, i: u64) -> std.json.Value {
+    if v.at_view(i) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn read_elements(v: std.json.Value) -> Option<Elements> {
+    let .Some(items) = v.get_view("items") else { return .None }
+    let out: Vec<Element> = []
+    match items {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                out.push(Element { n: std.num.parse_i64(keys.get(i)) ?? 0, value: values.get(i).clone() })
+            }
+        }
+        _ => {}
+    }
+    .Some(Elements { table: field(v, "table"), items: out })
+}
+
+fn case_elements(tables: std.json.Value, id: std.json.Value) -> Option<Elements> {
+    if id.as_u64() is .Some(i) { return read_elements(item(tables, i)) }
+    .None
+}
+
+fn bounds_of(c: std.json.Value) -> Bounds {
+    Bounds { width: field(c, "w").as_i64(), height: field(c, "h").as_i64() }
+}
+
+/// A result as the fixture writes it: the element and its table stand as markers.
+fn projected(p: Option<Parsed>) -> std.json.Value {
+    let .Some(r) = p else { return .Null }
+    let copy = r.clone()
+    if copy is .Command(c) {
+        let cmd = c.clone()
+        if cmd.args.has("element") {
+            cmd.args.set_text("element", "<el>")
+            cmd.args.set_text("table", "<table>")
+        }
+        let out: Parsed = .Command(cmd)
+        return out.to_json()
+    }
+    copy.to_json()
+}
+
+fn report(what: str, got: std.json.Value, want: std.json.Value, seen: u64) needs { std.sys.Stdio } {
+    if seen < 15 { std.sys.Stdio.eprintln("$what\n  blood  ${got.encode()}\n  python ${want.encode()}") }
+}
+
+test "every line parses as in Python" {
+    provide { std.sys.Host } {
+        let f = load_fixture("lines_cases.json.gz")
+        let tables = field(f, "tables")
+        let lines = field(f, "lines")
+        let bad: u64 = 0
+        for i in 0..lines.len() {
+            let c = item(lines, i)
+            let line = field(c, "l").as_str() ?? ""
+            let els = case_elements(tables, field(c, "e"))
+            let windows = field(c, "k").as_bool() ?? false
+            let got = projected(parse_line(line, bounds_of(c), field(c, "i").as_i64() ?? 0, els, windows))
+            let want = field(c, "o")
+            if !same_json(got, want) {
+                report(line, got, want, bad)
+                bad += 1
+            }
+        }
+        std.sys.Stdio.eprintln("${lines.len()} lines, $bad differences")
+        assert lines.len() == 24404
+        assert bad == 0
+    }
+}
+
+test "every streamed reply parses as in Python" {
+    provide { std.sys.Host } {
+        let f = load_fixture("lines_cases.json.gz")
+        let tables = field(f, "tables")
+        let sessions = field(f, "sessions")
+        let bad: u64 = 0
+        for i in 0..sessions.len() {
+            let c = item(sessions, i)
+            let space: Space = if field(c, "space").as_str() == .Some("norm1000") { .Grid } else { .Pixels }
+            let windows = field(c, "k").as_bool() ?? false
+            let p = LineParser.new(bounds_of(c), space, case_elements(tables, field(c, "e")), windows)?
+            let ops = field(c, "ops")
+            let results = field(c, "results")
+            for j in 0..ops.len() {
+                let op = item(ops, j)
+                let feeds = item(op, 0).as_str() == .Some("feed")
+                let got = if feeds { p.feed(item(op, 1).as_str() ?? "") } else { p.flush() }
+                let want = item(results, j)
+                let ok = got.len() == want.len()
+                for k in 0..got.len() {
+                    let one = projected(.Some(got[k].clone()))
+                    if ok && !same_json(one, item(want, k)) {
+                        ok = false
+                        report(op.encode(), one, item(want, k), bad)
+                    }
+                }
+                if !ok { bad += 1 }
+            }
+            let prose = field(c, "prose")
+            let same_prose = prose.len() == p.prose.len()
+            for j in 0..p.prose.len() {
+                if item(prose, j).as_str() != .Some(p.prose[j].clone()) { same_prose = false }
+            }
+            if !same_prose || field(c, "count").as_i64() != .Some(p.count) { bad += 1 }
+        }
+        std.sys.Stdio.eprintln("${sessions.len()} replies, $bad differences")
+        assert sessions.len() == 422
+        assert bad == 0
+    }
+}
+
+fn combo_json(keys: Option<Vec<str>>) -> std.json.Value {
+    let .Some(ks) = keys else { return .Null }
+    let a: Arg = .Texts(ks.clone())
+    a.to_json()
+}
+
+fn text_json(s: Option<str>) -> std.json.Value {
+    match s {
+        .Some(t) => .Str { value: t.clone() },
+        .None => .Null,
+    }
+}
+
+test "key names and combinations read as in Python" {
+    provide { std.sys.Host } {
+        let f = load_fixture("lines_cases.json.gz")
+        let keys = field(f, "keys")
+        let bad: u64 = 0
+        for i in 0..keys.len() {
+            let c = item(keys, i)
+            let s = item(c, 1).as_str() ?? ""
+            for w in 0..2 {
+                let windows = w == 1
+                let got = if item(c, 0).as_str() == .Some("key") {
+                    text_json(normalize_key(s, windows))
+                } else {
+                    combo_json(parse_combo(s, windows))
+                }
+                if !same_json(got, item(c, 2 + w)) {
+                    report(s, got, item(c, 2 + w), bad)
+                    bad += 1
+                }
+            }
+        }
+        let single = field(f, "single_keys")
+        for n in 0..0x110000 {
+            if n >= 0xD800 && n < 0xE000 { continue }
+            let s: str = ""
+            s.push_scalar(n.to_u32())
+            let got = text_json(normalize_key(s, false))
+            let want = field(single, "$n")
+            if !same_json(got, want) {
+                report("U+$n", got, want, bad)
+                bad += 1
+            }
+        }
+        std.sys.Stdio.eprintln("${keys.len()} names and combinations and every code point, $bad differences")
+        assert keys.len() == 1747
+        assert bad == 0
+    }
+}
+
+test "secrets and links in drawn text read as in Python" {
+    provide { std.sys.Host } {
+        let f = load_fixture("lines_cases.json.gz")
+        let texts = field(f, "texts")
+        let bad: u64 = 0
+        for i in 0..texts.len() {
+            let c = item(texts, i)
+            let s = item(c, 0).as_str() ?? ""
+            let secret = item(c, 1).as_i64() == .Some(1)
+            let plain = item(c, 2).as_str() ?? s.clone()
+            if asks_for_secret(s) != secret || strip_links(s) != plain {
+                if bad < 15 { std.sys.Stdio.eprintln("${item(c, 0).encode()} secret=$secret plain=$plain") }
+                bad += 1
+            }
+        }
+        std.sys.Stdio.eprintln("${texts.len()} texts, $bad differences")
+        assert texts.len() == 11216
+        assert bad == 0
+    }
+}
+
+/// The swept character as the fixture's markers, plain or escaped, so that one expected result
+/// can stand for thousands of characters.
+fn marked(v: std.json.Value, c: str, escaped: str) -> std.json.Value {
+    match v {
+        .Str { value } => {
+            let s = value.clone()
+            if escaped != c && !escaped.contains(c) { s = s.replace(escaped, "\u{27e6}r\u{27e7}") }
+            .Str { value: s.replace(c, "\u{27e6}c\u{27e7}") }
+        }
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(marked(items.get(i), c, escaped)) }
+            list(move out)
+        }
+        .Object { keys, values } => {
+            let out = std.json.object()
+            for i in 0..keys.len() { out.push(keys.get(i), marked(values.get(i), c, escaped)) }
+            std.json.ObjectBuilder.finish(move out)
+        }
+        _ => v.clone(),
+    }
+}
+
+/// A digit of the fixture's base 64.
+fn digit64(b: u8) -> u64 {
+    if b >= '0' && b <= '9' { return (b - '0').to_u64() }
+    if b >= 'a' && b <= 'z' { return (b - 'a').to_u64() + 10 }
+    if b >= 'A' && b <= 'Z' { return (b - 'A').to_u64() + 36 }
+    if b == '-' { 62 } else { 63 }
+}
+
+test "line templates read every swept character as Python does" {
+    provide { std.sys.Host } {
+        let f = load_fixture("lines_cases.json.gz")
+        let sample = read_elements(std.json.Value.parse("""
+            {"table": "t1", "items": {
+              "1": {"n": 1, "role": "AXTextField", "title": "Search", "x": 10, "y": 10, "w": 200, "h": 20},
+              "2": {"n": 2, "role": "AXButton", "title": "Send", "x": 220, "y": 10, "w": 40, "h": 20},
+              "3": {"n": 3, "role": "AXButton", "title": "Archive", "enabled": false, "x": 10, "y": 40, "w": 40, "h": 20},
+              "4": {"n": 4, "role": "AXButton", "help": "Move to Trash", "x": 60, "y": 40, "w": 20, "h": 20},
+              "5": {"n": 5, "role": "AXGroup", "x": 0, "y": 0, "w": 400, "h": 300}}}
+            """)?)
+        let domain: Vec<u32> = []
+        let ranges = field(f, "domain")
+        for i in 0..ranges.len() {
+            let r = item(ranges, i)
+            for c in item(r, 0).as_u64() ?? 0..=item(r, 1).as_u64() ?? 0 {
+                if c < 0xD800 || c >= 0xE000 { domain.push(c.to_u32()) }
+            }
+        }
+        let bounds = Bounds { width: .Some(1280), height: .Some(800) }
+        let sweeps = field(f, "sweeps")
+        let bad: u64 = 0
+        for i in 0..sweeps.len() {
+            let s = item(sweeps, i)
+            let template = field(s, "template").as_str() ?? ""
+            let code = field(s, "code").as_str() ?? ""
+            let width = field(s, "width").as_u64() ?? 1
+            let outs: Vec<std.json.Value> = []
+            let texts = field(s, "outs")
+            for j in 0..texts.len() { outs.push(std.json.Value.parse(item(texts, j).as_str() ?? "")?) }
+            assert code.len() == domain.len() * width
+            for j in 0..domain.len() {
+                let want: u64 = 0
+                for k in 0..width { want = want * 64 + digit64(code.byte(j * width + k)) }
+                let c: str = ""
+                c.push_scalar(domain[j])
+                let shown = freefall.py.repr(c)
+                let escaped = shown[1..shown.len() - 1].clone()
+                let line = template.replace("{}", c)
+                let got = marked(projected(parse_line(line, bounds, 0, sample, false)), c, escaped)
+                if !same_json(got, outs[want]) {
+                    report("$template U+${domain[j]}", got, outs[want], bad)
+                    bad += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("${sweeps.len()} templates x ${domain.len()} characters, $bad differences")
+        assert sweeps.len() == 45
+        assert bad == 0
+    }
+}

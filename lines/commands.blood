@@ -1,0 +1,650 @@
+/// The command lines the planner model writes, one action each: `click 10 20`, `type "hello"`,
+/// `press cmd+t`, `press #3`. A line becomes a checked `Command`, a `Rejected` with the reason the
+/// model is told, or nothing at all when it is prose.
+namespace freefall.lines
+
+pub const VERBS: [str; 20] = [
+    "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait",
+    "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink", "copy",
+]
+pub const MAX_WAIT_MS: i64 = 10_000
+pub const MIN_COPY_PX: i64 = 8
+pub const MAX_TYPE_CHARS: u64 = 2_000
+pub const MAX_POINT_CHARS: u64 = 200
+pub const MAX_OPEN_CHARS: u64 = 200
+pub const MAX_LABEL_CHARS: u64 = 120
+pub const MAX_ELEMENT_ID: i64 = 100_000
+/// The side of the grid some models write coordinates on.
+pub const GRID: i64 = 1000
+
+/// Why a line was refused, in words the model can act on.
+pub struct Bad {
+    pub reason: str
+}
+
+pub struct Command {
+    pub verb: str
+    pub args: Args
+    /// The canonical line.
+    pub raw: str
+    pub index: i64
+    /// The line as the model wrote it, when `raw` was rewritten.
+    pub source: Option<str>
+}
+
+pub struct Rejected {
+    pub raw: str
+    pub reason: str
+    pub index: i64
+}
+
+pub enum Parsed {
+    Command(Command)
+    Rejected(Rejected)
+}
+
+pub fn Command.as_written(c: Command) -> str {
+    match c.source {
+        .Some(s) => s.clone(),
+        .None => c.raw.clone(),
+    }
+}
+
+pub fn Parsed.to_json(p: Parsed) -> std.json.Value {
+    let out = std.json.object()
+    match p {
+        .Command(c) => {
+            out.push("verb", .Str { value: c.verb.clone() })
+            out.push("args", c.args.to_json())
+            out.push("raw", .Str { value: c.raw.clone() })
+            out.push("index", std.json.Value.from_i64(c.index))
+            out.push("source", match c.source {
+                .Some(s) => .Str { value: s.clone() },
+                .None => .Null,
+            })
+        }
+        .Rejected(r) => {
+            out.push("rejected", .Bool { value: true })
+            out.push("raw", .Str { value: r.raw.clone() })
+            out.push("reason", .Str { value: r.reason.clone() })
+            out.push("index", std.json.Value.from_i64(r.index))
+        }
+    }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+/// One element the client listed: its number and what it said about it.
+pub struct Element {
+    pub n: i64
+    pub value: std.json.Value
+}
+
+/// The elements the model was shown this turn. `table` names the list, so the client can tell
+/// when a command refers to an old one.
+pub struct Elements {
+    pub table: std.json.Value
+    pub items: Vec<Element>
+}
+
+/// The screenshot size, when it is known. Without it any point that is not negative is inside.
+@derive(Copy)
+pub struct Bounds {
+    pub width: Option<i64>
+    pub height: Option<i64>
+}
+
+pub fn Bounds.size(b: Bounds) -> Option<Point> {
+    if b.width is .Some(w) {
+        if b.height is .Some(h) { return .Some(Point { x: w, y: h }) }
+    }
+    .None
+}
+
+pub fn Bounds.contains(b: Bounds, x: i64, y: i64) -> bool {
+    if x < 0 || y < 0 { return false }
+    if b.size() is .Some(s) { return x < s.x && y < s.y }
+    true
+}
+
+/// Every verb the parser knows, drawing verbs included.
+pub fn is_verb(v: str) -> bool { one_of(v, VERBS) || is_draw_verb(v) }
+
+fn verb_alias(v: str) -> str {
+    match v {
+        "doubleclick" | "double_click" | "dblclick" => "double",
+        "rightclick" | "right_click" => "click",
+        "mouse_move" | "hover" => "move",
+        "key" | "hotkey" | "keypress" => "press",
+        "sleep" => "wait",
+        "finish" => "done",
+        "write" => "type",
+        _ => draw_alias(v),
+    }
+}
+
+/// `text` in double quotes, with the escapes `unquote` reads.
+pub fn quote(text: str) -> str {
+    let s = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
+    "\"$s\""
+}
+
+fn is_quoted(s: str) -> bool {
+    let n = s.len()
+    n >= 2 && (s.byte(0) == '"' || s.byte(0) == '\'') && s.byte(n - 1) == s.byte(0)
+}
+
+/// Strip, then drop matching quotes and read the escapes inside them.
+pub fn unquote(text: str) -> str {
+    let s = freefall.py.strip(text)
+    if !is_quoted(s) { return s }
+    let cs = freefall.py.chars(s)
+    let end = cs.len() - 1
+    let out: str = ""
+    let i: u64 = 1
+    while i < end {
+        let c = cs[i]
+        if c == '\\' && i + 1 < end {
+            let next = cs[i + 1]
+            match next {
+                'n' => out.push("\n"),
+                't' => out.push("\t"),
+                '"' | '\'' | '\\' => out.push_scalar(next),
+                _ => {
+                    out.push("\\")
+                    out.push_scalar(next)
+                }
+            }
+            i += 2
+        } else {
+            out.push_scalar(c)
+            i += 1
+        }
+    }
+    out
+}
+
+/// Whether `text` opens a quote that never closes, as in a line that was cut off.
+fn is_unterminated(text: str) -> bool {
+    let s = freefall.py.strip(text)
+    if s.is_empty() || (s.byte(0) != '"' && s.byte(0) != '\'') { return false }
+    let i: u64 = 1
+    while i < s.len() {
+        if s.byte(i) == '\\' {
+            // Skip the escaped character, whatever its length.
+            i += 1
+            if i < s.len() { i += s.decode_char(i).len }
+        } else if s.byte(i) == s.byte(0) {
+            return false
+        } else {
+            i += 1
+        }
+    }
+    true
+}
+
+/// Straight quotes, no list bullet or code marks, and `click(10, 20)` as `click 10, 20`.
+fn clean(line: str) -> str {
+    let cs: Vec<u32> = []
+    for c in freefall.py.strip(line).chars() {
+        cs.push(match c {
+            0x201C | 0x201D | 0x201E => '"',
+            0x2018 | 0x2019 => '\'',
+            _ => c,
+        })
+    }
+    let end = cs.len()
+    let i: u64 = 0
+    if i < end && is_bullet(cs[0]) {
+        while i < end && is_bullet(cs[i]) { i += 1 }
+    } else if i < end && cs[0] == '`' {
+        while i < end && cs[i] == '`' { i += 1 }
+    } else {
+        // `1. click` or `1) click`, but not `1.5`.
+        while i < end && freefall.py.is_digit(cs[i]) { i += 1 }
+        let numbered = i > 0 && i + 1 < end && (cs[i] == '.' || cs[i] == ')') && freefall.py.is_space(cs[i + 1])
+        i = if numbered { i + 1 } else { 0 }
+    }
+    let (from, to) = freefall.py.strip_range(cs.view_of()[i..])
+    from += i
+    to += i
+    while to > from && cs[to - 1] == '`' { to -= 1 }
+    let s = freefall.py.strip(freefall.py.text(cs.view_of()[from..to]))
+    call_as_line(s)
+}
+
+fn is_bullet(c: u32) -> bool { c == '-' || c == '*' || c == 0x2022 || c == '>' }
+
+/// `verb(args)` or `verb(args);` as `verb args`.
+fn call_as_line(s: str) -> str {
+    let open: u64 = 0
+    while open < s.len() && (std.text.is_ascii_alpha(s.byte(open)) || s.byte(open) == '_') { open += 1 }
+    if open == 0 || open >= s.len() || s.byte(open) != '(' { return s.clone() }
+    let body = if s.ends_with(";") { freefall.py.strip(s[..s.len() - 1]) } else { s.clone() }
+    if !body.ends_with(")") || body.len() < open + 2 { return s.clone() }
+    let inner: str = body[open + 1..body.len() - 1]
+    if inner.contains("\n") { return s.clone() }
+    "${s[..open]} $inner"
+}
+
+struct Split {
+    word: str
+    rest: str
+}
+
+/// The first word and what follows it, or `.None` when the text does not start with a whole word.
+fn split_word(s: str) -> Option<Split> {
+    let end: u64 = 0
+    while end < s.len() && (std.text.is_ascii_alpha(s.byte(end)) || s.byte(end) == '_') { end += 1 }
+    if end == 0 || s[end..].contains("\n") { return .None }
+    if end < s.len() && freefall.py.is_word(s.decode_char(end).c) { return .None }
+    .Some(Split { word: s[..end].clone(), rest: freefall.py.strip(s[end..]) })
+}
+
+fn starts_with_number(s: str) -> bool { freefall.py.number_len(freefall.py.chars(s)) > 0 }
+
+/// The first `n` words as numbers, or `.None` when one of them is not.
+fn numbers(tokens: [str], n: u64) -> Option<Vec<i64>> {
+    if tokens.len() < n { return .None }
+    let out: Vec<i64> = []
+    for i in 0..n {
+        let .Some(v) = freefall.py.number(tokens[i]) else { return .None }
+        out.push(v)
+    }
+    .Some(out)
+}
+
+/// The quoted label after a point: "" when there is none, `.None` when the tail is something else.
+fn read_label(rest: str) -> Option<str> {
+    let tail = after_colon(rest)
+    if tail.is_empty() { return .Some("") }
+    if !is_quoted(tail) { return .None }
+    let text = freefall.py.squash(unquote(tail))
+    if freefall.py.len(text) > MAX_LABEL_CHARS || !freefall.py.is_printable(text) { return .None }
+    .Some(text)
+}
+
+/// Stripped, without one leading colon.
+fn after_colon(s: str) -> str {
+    let t = freefall.py.strip(s)
+    if t.starts_with(":") { freefall.py.strip(t[1..]) } else { t }
+}
+
+/// The name people see on an element: its title, label, placeholder, help, then id.
+pub fn element_name(el: std.json.Value) -> str {
+    for k in ["title", "label", "placeholder", "help", "id"] {
+        if el.get_view(k) is .Some(v) {
+            if v.as_str() is .Some(s) {
+                let name = freefall.py.strip(s)
+                if !name.is_empty() { return name }
+            }
+        }
+    }
+    ""
+}
+
+/// Put element `n` of the table into `a`.
+fn set_element(mut a: Args, n: i64, elements: Option<Elements>) fails { Bad } {
+    let .Some(table) = elements else { fail Bad { reason: "no element table this turn; use coordinates" } }
+    for e in table.items {
+        if e.n == n && e.value.is_object() {
+            a.set_int("el", n)
+            a.set("element", .Json(e.value.clone()))
+            a.set("table", .Json(table.table.clone()))
+            return
+        }
+    }
+    fail Bad { reason: "no element #$n in the table" }
+}
+
+/// `press #3`, `type #2 "hello"`, `focus #1` or `point #4 "here"`.
+fn element_command(verb: str, right: bool, capitalized: bool, rest: str, raw: str, index: i64, elements: Option<Elements>) -> Option<Command> fails { Bad } {
+    let cs = freefall.py.chars(rest)
+    let end: u64 = 1
+    while end < cs.len() && end < 7 && freefall.py.is_digit(cs[end]) { end += 1 }
+    let is_element = !cs.is_empty() && cs[0] == '#' && end > 1 && (end == cs.len() || !freefall.py.is_word(cs[end]))
+    if !is_element {
+        if capitalized { return .None }
+        fail Bad { reason: "$verb needs #N (an element id from the table)" }
+    }
+    let n = freefall.py.int(cs.view_of()[1..end])
+    let tail = freefall.py.strip(freefall.py.text(cs.view_of()[end..]))
+    if n < 1 || n > MAX_ELEMENT_ID { fail Bad { reason: "no element #$n in the table" } }
+    let a = Args.new()
+    let kind: str = ""
+    let line: str = ""
+    let label: str = ""
+    if verb == "point" {
+        let .Some(l) = read_label(tail) else {
+            fail Bad { reason: "point #N takes an optional quoted label: point #N \"label\"" }
+        }
+        label = l
+        kind = "el_point"
+        line = if label.is_empty() { "point #$n" } else { "point #$n ${quote(label)}" }
+    } else if verb == "press" || verb == "click" {
+        if right || !tail.is_empty() {
+            fail Bad { reason: "press #N takes no options; use coordinates for right or multiple clicks" }
+        }
+        kind = "el_press"
+        line = "press #$n"
+    } else if verb == "focus" {
+        if !tail.is_empty() { fail Bad { reason: "focus #N takes no options" } }
+        kind = "el_focus"
+        line = "focus #$n"
+    } else {
+        let quoted = after_colon(tail)
+        if !is_quoted(quoted) { fail Bad { reason: "type #N needs quoted text: type #N \"text\"" } }
+        let t = unquote(quoted)
+        check_typed(t)?
+        kind = "el_type"
+        line = "type #$n ${quote(t)}"
+        a.set_text("text", t)
+    }
+    set_element(mut a, n, elements)?
+    let name: str = ""
+    for e in a.items {
+        if e.value is .Json(v) {
+            if e.key == "element" {
+                name = element_name(v)
+                let acts = kind == "el_press" || kind == "el_type"
+                if acts && v.get_view("enabled") is .Some(on) {
+                    if on.as_bool() == .Some(false) { fail Bad { reason: "element #$n is disabled" } }
+                }
+            }
+        }
+    }
+    if kind == "el_point" {
+        a.set_text("label", if label.is_empty() { freefall.py.prefix(name, MAX_LABEL_CHARS) } else { label })
+    }
+    .Some(canonical(kind, move a, line, raw, index))
+}
+
+fn check_typed(t: str) fails { Bad } {
+    if t.is_empty() { fail Bad { reason: "type needs text" } }
+    if freefall.py.len(t) > MAX_TYPE_CHARS { fail Bad { reason: "type text longer than $MAX_TYPE_CHARS chars" } }
+}
+
+fn is_short_line(t: str, limit: u64) -> bool {
+    !freefall.py.strip(t).is_empty() && freefall.py.len(t) <= limit && freefall.py.is_printable(t)
+}
+
+/// `type`, `say`, `done`, `note`, `point` and `open`: one text.
+fn text_command(verb: str, capitalized: bool, rest: str) -> Option<Args> fails { Bad } {
+    // "Type the query into..." is prose, not a command.
+    if capitalized && !is_quoted(rest) { return .None }
+    let body = after_colon(rest)
+    if is_unterminated(body) { fail Bad { reason: "unterminated quoted string" } }
+    let t = unquote(body)
+    match verb {
+        "type" => check_typed(t)?,
+        "point" => {
+            if !is_short_line(t, MAX_POINT_CHARS) {
+                fail Bad { reason: "point needs one short instruction (1-$MAX_POINT_CHARS printable chars)" }
+            }
+        }
+        "open" => {
+            if !is_short_line(t, MAX_OPEN_CHARS) {
+                fail Bad { reason: "open needs an app, folder or link (1-$MAX_OPEN_CHARS printable chars)" }
+            }
+            if link_error(t) is .Some(reason) { fail Bad { reason } }
+        }
+        _ => {}
+    }
+    let a = Args.new()
+    a.set_text("text", t)
+    .Some(a)
+}
+
+fn outside(x: i64, y: i64) -> str { "point $x,$y outside screenshot" }
+
+/// `point X Y "label"`.
+fn point_at(rest: str, bounds: Bounds) -> Args fails { Bad } {
+    let cs = freefall.py.chars(rest)
+    let first = freefall.py.number_len(cs)
+    let second = first
+    while second < cs.len() && (freefall.py.is_space(cs[second]) || cs[second] == ',') { second += 1 }
+    let len = freefall.py.number_len(cs.view_of()[second..])
+    let x = freefall.py.number(freefall.py.text(cs.view_of()[..first]))
+    let y = freefall.py.number(freefall.py.text(cs.view_of()[second..second + len]))
+    if second == first || x.is_none() || y.is_none() {
+        fail Bad { reason: "point needs X Y: point X Y \"label\"" }
+    }
+    let a = Args.new()
+    a.set_int("x", x ?? 0)
+    a.set_int("y", y ?? 0)
+    if !bounds.contains(a.int("x"), a.int("y")) { fail Bad { reason: outside(a.int("x"), a.int("y")) } }
+    let .Some(label) = read_label(freefall.py.text(cs.view_of()[second + len..])) else {
+        fail Bad { reason: "point X Y takes an optional quoted label: point X Y \"label\"" }
+    }
+    a.set_text("label", label)
+    a
+}
+
+fn is_button(s: str) -> bool { s == "left" || s == "right" || s == "middle" }
+
+/// The verbs made of numbers and key names. `.None` for prose such as "move on to the next tab".
+fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys: bool) -> Option<Args> fails { Bad } {
+    let tokens = freefall.py.split_args(rest)
+    let a = Args.new()
+    match verb {
+        "move" | "double" | "click" => {
+            let .Some(p) = numbers(tokens, 2) else {
+                if tokens.is_empty() || !starts_with_number(tokens[0]) { return .None }
+                fail Bad { reason: "$verb needs X Y" }
+            }
+            if !bounds.contains(p[0], p[1]) { fail Bad { reason: outside(p[0], p[1]) } }
+            a.set_int("x", p[0])
+            a.set_int("y", p[1])
+            if verb != "click" { return .Some(a) }
+            let button: str = if right { "right" } else { "left" }
+            let count: i64 = 1
+            for i in 2..tokens.len() {
+                let t = freefall.py.lower(tokens[i])
+                if is_button(t) {
+                    button = t
+                } else if t == "x1" || t == "x2" || t == "x3" {
+                    count = (t.byte(1) - '0').to_i64()
+                } else {
+                    fail Bad { reason: "unknown click option ${freefall.py.repr(tokens[i])}" }
+                }
+            }
+            a.set_text("button", button)
+            a.set_int("count", count)
+        }
+        "drag" => {
+            let .Some(p) = numbers(tokens, 4) else { fail Bad { reason: "drag needs X1 Y1 X2 Y2" } }
+            if !bounds.contains(p[0], p[1]) || !bounds.contains(p[2], p[3]) {
+                fail Bad { reason: "drag point outside screenshot" }
+            }
+            set_segment(mut a, p)
+        }
+        "scroll" => {
+            let .Some(p) = numbers(tokens, 4) else { fail Bad { reason: "scroll needs X Y DX DY" } }
+            if !bounds.contains(p[0], p[1]) { fail Bad { reason: "scroll point outside screenshot" } }
+            a.set_int("x", p[0])
+            a.set_int("y", p[1])
+            a.set_int("dx", p[2])
+            a.set_int("dy", p[3])
+        }
+        "inspect" => {
+            let .Some(p) = numbers(tokens, 4) else { fail Bad { reason: "inspect needs X Y W H" } }
+            if p[2] <= 0 || p[3] <= 0 { fail Bad { reason: "inspect needs positive W H" } }
+            set_rect(mut a, p[0], p[1], p[2], p[3])
+        }
+        "copy" => {
+            let .Some(p) = numbers(tokens, 4) else { fail Bad { reason: "copy needs X Y W H" } }
+            if p[2] < MIN_COPY_PX || p[3] < MIN_COPY_PX {
+                fail Bad { reason: "copy needs W and H of at least $MIN_COPY_PX" }
+            }
+            if !bounds.contains(p[0], p[1]) { fail Bad { reason: "copy region starts outside screenshot" } }
+            set_rect(mut a, p[0], p[1], p[2], p[3])
+        }
+        "press" => {
+            if tokens.is_empty() { fail Bad { reason: "press needs KEY[+KEY]" } }
+            let combo: str = if rest.contains("+") { rest.replace(" ", "") } else { tokens[0].clone() }
+            let .Some(keys) = parse_combo(combo, windows_keys) else {
+                fail Bad { reason: "unknown key in ${freefall.py.repr(rest)}" }
+            }
+            a.set("keys", .Texts(keys))
+        }
+        "hold" | "release" => {
+            if tokens.is_empty() { fail Bad { reason: "$verb needs KEY" } }
+            let name = freefall.py.lower(tokens[0])
+            if name == "mouse" {
+                let button: str = if tokens.len() > 1 { freefall.py.lower(tokens[1]) } else { "left" }
+                if !is_button(button) { fail Bad { reason: "unknown mouse button ${freefall.py.repr(tokens[1])}" } }
+                a.set_text("key", "mouse")
+                a.set_text("button", button)
+                a.set("modifier", .Flag(false))
+            } else if normalize_key(tokens[0], windows_keys) is .Some(key) {
+                a.set_text("key", key)
+                a.set("modifier", .Flag(is_modifier(key)))
+            } else if verb == "release" && name == "all" {
+                a.set_text("key", "all")
+            } else {
+                fail Bad { reason: "unknown key ${freefall.py.repr(tokens[0])}" }
+            }
+        }
+        "wait" => {
+            let .Some(p) = numbers(tokens, 1) else { fail Bad { reason: "wait needs MS" } }
+            if p[0] < 0 || p[0] > MAX_WAIT_MS { fail Bad { reason: "wait must be 0-$MAX_WAIT_MS ms" } }
+            a.set_int("ms", p[0])
+        }
+        "task" => {
+            let gap = find_any(rest, " ")
+            let op = freefall.py.lower(rest[..gap])
+            let tail: str = if gap < rest.len() { rest[gap + 1..] } else { "" }
+            a.set_text("op", op)
+            if op == "add" {
+                if is_unterminated(tail) { fail Bad { reason: "unterminated quoted string" } }
+                let t = unquote(tail)
+                if t.is_empty() { fail Bad { reason: "task add needs text" } }
+                a.set_text("text", t)
+            } else if op == "activate" || op == "done" {
+                let id = freefall.py.strip(tail).trim_bytes({ b => b == '"' })
+                if id.is_empty() || id.len() > 18 || !all_digits(id) {
+                    fail Bad { reason: "task $op needs a numeric ID" }
+                }
+                a.set_int("id", std.num.parse_i64(id) ?? 0)
+            } else {
+                fail Bad { reason: "task needs add|activate|done" }
+            }
+        }
+        _ => return .None,
+    }
+    .Some(a)
+}
+
+/// Parse one line. `elements` is the table the model was shown this turn: without it, lines that
+/// name an element are refused.
+pub fn parse_line(line: str, bounds: Bounds, index: i64, elements: Option<Elements>, windows_keys: bool) -> Option<Parsed> {
+    let raw = clean(line)
+    if raw.is_empty() || raw.starts_with("#") || raw.starts_with("//") { return .None }
+    let cmd = try { parse_command(raw, bounds, index, elements, windows_keys)? } catch {
+        Bad { reason } => return .Some(.Rejected(Rejected { raw, reason, index })),
+    }
+    match move cmd {
+        .Some(c) => .Some(.Command(c)),
+        .None => .None,
+    }
+}
+
+fn parse_command(raw: str, bounds: Bounds, index: i64, elements: Option<Elements>, windows_keys: bool) -> Option<Command> fails { Bad } {
+    let .Some(first) = split_word(raw) else { return .None }
+    let written = std.text.ascii_lower_str(first.word)
+    let capitalized = std.text.is_ascii_upper(first.word.byte(0))
+    let right = written == "rightclick" || written == "right_click"
+    let verb = verb_alias(written)
+    let rest = first.rest.clone()
+    if !is_verb(verb) { return .None }
+    if verb == "ink" {
+        let shape: str = ""
+        if split_word(rest) is .Some(s) {
+            shape = draw_alias(freefall.py.lower(s.word))
+            rest = s.rest.clone()
+        }
+        if !is_draw_verb(shape) {
+            if capitalized { return .None }
+            fail Bad { reason: "ink needs a shape: box, circle, arrow, line, pen, clear..." }
+        }
+        verb = shape
+    }
+    let names_element = rest.starts_with("#") && one_of(verb, ["press", "click", "type", "point"])
+    if verb == "focus" || names_element {
+        return element_command(verb, right, capitalized, rest, raw, index, elements)?
+    }
+    if is_draw_verb(verb) { return parse_draw(verb, capitalized, rest, raw, index, bounds, elements)? }
+    let args: Option<Args> = .None
+    if verb == "point" && starts_with_number(rest) {
+        verb = "point_at"
+        args = .Some(point_at(rest, bounds)?)
+    } else if one_of(verb, ["type", "say", "done", "note", "point", "open"]) {
+        args = text_command(verb, capitalized, rest)?
+    } else {
+        args = plain_command(verb, right, rest, bounds, windows_keys)?
+    }
+    match move args {
+        .Some(a) => .Some(Command { verb, args: a, raw: raw.clone(), index, source: .None }),
+        .None => .None,
+    }
+}
+
+/// A point on the 0-1000 grid as a pixel of `size`.
+pub fn grid_point(value: i64, size: i64) -> i64 {
+    let v = std.num.clamp(value, 0, GRID - 1)
+    let px = (v.to_f64() / 1000.0 * size.to_f64()).to_i64()
+    std.num.max(std.num.min(px, size - 1), 0)
+}
+
+/// A width or height on the 0-1000 grid in pixels, at least 1.
+pub fn grid_length(value: i64, size: i64) -> i64 {
+    let v = std.num.clamp(value, 0, GRID)
+    std.num.max(freefall.py.round(v.to_f64() / 1000.0 * size.to_f64()), 1)
+}
+
+fn points_to_frame(mut a: Args, width: i64, height: i64) {
+    for k in [("x", "y"), ("x1", "y1"), ("x2", "y2")] {
+        if a.has(k.0) && a.has(k.1) {
+            a.set_int(k.0, grid_point(a.int(k.0), width))
+            a.set_int(k.1, grid_point(a.int(k.1), height))
+        }
+    }
+}
+
+/// The canonical line of a pointer command, after its coordinates changed.
+fn pointer_line(cmd: Command) -> str {
+    let a = cmd.args
+    let out = cmd.verb.clone()
+    match cmd.verb {
+        "move" | "double" => push_ints(mut out, a, ["x", "y"]),
+        "click" => {
+            push_ints(mut out, a, ["x", "y"])
+            out.push(" ${a.text("button")}")
+            if a.int("count") > 1 { out.push(" x${a.int("count")}") }
+        }
+        "drag" => push_ints(mut out, a, ["x1", "y1", "x2", "y2"]),
+        "scroll" => push_ints(mut out, a, ["x", "y", "dx", "dy"]),
+        "inspect" | "copy" => push_ints(mut out, a, ["x", "y", "w", "h"]),
+        "point_at" => {
+            out = "point"
+            push_ints(mut out, a, ["x", "y"])
+            if !a.text("label").is_empty() { out.push(" ${quote(a.text("label"))}") }
+        }
+        _ => return cmd.raw.clone(),
+    }
+    out
+}
+
+/// A command written on the 0-1000 grid, in pixels of the screenshot.
+pub fn grid_to_frame(move cmd: Command, width: i64, height: i64) -> Command fails { Bad } {
+    if is_any_draw_verb(cmd.verb) { return draw_to_frame(cmd, width, height)? }
+    if !one_of(cmd.verb, ["move", "click", "double", "drag", "scroll", "inspect", "point_at", "copy"]) { return cmd }
+    let out = cmd.clone()
+    points_to_frame(mut out.args, width, height)
+    if out.args.has("w") {
+        out.args.set_int("w", grid_length(cmd.args.int("w"), width))
+        out.args.set_int("h", grid_length(cmd.args.int("h"), height))
+    }
+    out.source = .Some(cmd.raw.clone())
+    out.raw = pointer_line(out)
+    out
+}

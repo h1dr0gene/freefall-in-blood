@@ -1,0 +1,518 @@
+/// Drawing lines: shapes, ink and the answer card that Freefall shows over the screen.
+/// `box 10 20 300 40 "Search" color=red` becomes a checked command with its canonical text.
+namespace freefall.lines
+
+pub const SHAPES: [str; 15] = [
+    "box", "highlight", "circle", "ellipse", "line", "arrow", "stroke", "step", "label", "card",
+    "text", "pen", "marker", "erase", "answer",
+]
+/// Shapes that can point at an element (`box #3`).
+pub const ELEMENT_SHAPES: [str; 9] = [
+    "box", "highlight", "circle", "ellipse", "arrow", "step", "label", "card", "answer",
+]
+pub const COLORS: [str; 15] = [
+    "red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink",
+    "brown", "gray", "white", "black",
+]
+pub const MAX_DRAW_LABEL: u64 = 120
+pub const MAX_CARD: u64 = 600
+pub const MAX_ANSWER: u64 = 4000
+pub const MAX_STROKE_POINTS: u64 = 48
+pub const MAX_INK_MOVES: u64 = 64
+pub const MAX_STEP: i64 = 99
+pub const MAX_WIDTH: i64 = 24
+pub const MIN_SPEED: i64 = 50
+pub const MAX_SPEED: i64 = 4000
+
+fn one_of(s: str, names: [str]) -> bool {
+    for n in names {
+        if n == s { return true }
+    }
+    false
+}
+
+/// A drawing verb the model writes, `clear` included.
+pub fn is_draw_verb(v: str) -> bool { v == "clear" || one_of(v, SHAPES) }
+
+/// The shape in a drawing verb: `el_box` is `box`.
+pub fn base_verb(verb: str) -> str {
+    if verb.starts_with("el_") && one_of(verb[3..], ELEMENT_SHAPES) { return verb[3..] }
+    verb.clone()
+}
+
+/// A drawing verb or its element form.
+pub fn is_any_draw_verb(v: str) -> bool { is_draw_verb(base_verb(v)) }
+
+pub fn draw_alias(v: str) -> str {
+    match v {
+        "rect" | "rectangle" => "box",
+        "oval" => "ellipse",
+        "polyline" => "stroke",
+        "highlighter" => "marker",
+        "badge" => "step",
+        "eraser" => "erase",
+        "callout" => "card",
+        _ => v.clone(),
+    }
+}
+
+fn takes_label(v: str) -> bool { one_of(v, ["box", "highlight", "circle", "ellipse", "arrow", "step"]) }
+fn needs_text(v: str) -> bool { one_of(v, ["label", "card", "text", "answer"]) }
+fn takes_width(v: str) -> bool {
+    one_of(v, ["line", "arrow", "stroke", "pen", "marker", "box", "highlight", "circle", "ellipse"])
+}
+fn takes_icon(v: str) -> bool { one_of(v, ["label", "card", "step", "answer"]) }
+fn is_ink(v: str) -> bool { v == "pen" || v == "marker" }
+fn is_rect_shape(v: str) -> bool { v == "box" || v == "highlight" || v == "ellipse" }
+
+/// How many numbers a shape takes, when that is fixed.
+fn number_count(v: str) -> Option<u64> {
+    match v {
+        "box" | "highlight" | "ellipse" | "line" | "arrow" => .Some(4),
+        "circle" => .Some(3),
+        "label" | "card" | "text" | "step" => .Some(2),
+        _ => .None,
+    }
+}
+
+fn usage(verb: str) -> str {
+    match verb {
+        "box" => "box needs X Y W H or #N",
+        "highlight" => "highlight needs X Y W H",
+        "ellipse" => "ellipse needs X Y W H or #N",
+        "circle" => "circle needs X Y R",
+        "line" => "line needs X1 Y1 X2 Y2",
+        "arrow" => "arrow needs X1 Y1 X2 Y2",
+        "label" => "label needs X Y \"text\" or #N \"text\"",
+        "card" => "card needs X Y \"text\" or #N \"text\"",
+        "text" => "text needs X Y \"text\"",
+        "stroke" => "stroke needs 2-48 points: X1 Y1 X2 Y2 ...",
+        "step" => "step needs K X Y or K #N",
+        "erase" => "erase needs @id or X Y W H",
+        "answer" => "answer needs \"text\" (answer \"...\", answer #N \"...\", answer X Y \"...\")",
+        _ => "",
+    }
+}
+
+/// Split on spaces and commas, keeping a quoted string as one part.
+pub fn draw_tokens(rest: str) -> Vec<str> fails { Bad } {
+    let cs = freefall.py.chars(rest)
+    let n = cs.len()
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while true {
+        while i < n && (freefall.py.is_space(cs[i]) || cs[i] == ',') { i += 1 }
+        if i >= n { break }
+        let start = i
+        let q = cs[i]
+        if q == '"' || q == '\'' {
+            i += 1
+            while true {
+                if i >= n { fail Bad { reason: "unterminated quoted string" } }
+                if cs[i] == q {
+                    i += 1
+                    break
+                }
+                if cs[i] == '\\' {
+                    if i + 1 >= n || cs[i + 1] == '\n' { fail Bad { reason: "unterminated quoted string" } }
+                    i += 2
+                } else {
+                    i += 1
+                }
+            }
+        } else {
+            while i < n && !(freefall.py.is_space(cs[i]) || cs[i] == ',' || cs[i] == '"' || cs[i] == '\'') { i += 1 }
+        }
+        out.push(freefall.py.text(cs.view_of()[start..i]))
+    }
+    out
+}
+
+/// The text of a shape, cleaned and within its limits.
+fn draw_text(raw: str, verb: str) -> str fails { Bad } {
+    let t = unquote(raw)
+    if verb == "card" || verb == "answer" {
+        let limit = if verb == "card" { MAX_CARD } else { MAX_ANSWER }
+        t = freefall.py.strip(t)
+        if t.is_empty() { fail Bad { reason: "$verb needs text" } }
+        if freefall.py.len(t) > limit { fail Bad { reason: "$verb text longer than $limit chars" } }
+        for c in t.chars() {
+            if !(freefall.py.is_printable_char(c) || c == '\n' || c == '\t') {
+                fail Bad { reason: "$verb text has control characters" }
+            }
+        }
+        t = strip_links(t)
+    } else {
+        t = freefall.py.squash(t)
+        if needs_text(verb) && t.is_empty() { fail Bad { reason: "$verb needs text" } }
+        if freefall.py.len(t) > MAX_DRAW_LABEL || !freefall.py.is_printable(t) {
+            fail Bad { reason: "$verb text must be 1-$MAX_DRAW_LABEL printable chars on one line" }
+        }
+    }
+    if asks_for_secret(t) {
+        fail Bad { reason: "$verb text asks for a password or code: Freefall never asks for one on screen" }
+    }
+    t
+}
+
+fn is_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 24 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+fn is_icon(s: str) -> bool {
+    if s.is_empty() || s.len() > 48 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(std.text.is_ascii_digit(b) || std.text.is_ascii_lower(b) || b == '.') { return false }
+    }
+    true
+}
+
+/// `#RRGGBB` or `#RRGGBBAA`.
+fn is_hex_color(s: str) -> bool {
+    if (s.len() != 7 && s.len() != 9) || s.byte(0) != '#' { return false }
+    for i in 1..s.len() {
+        if !std.text.is_ascii_hexdigit(s.byte(i)) { return false }
+    }
+    true
+}
+
+fn color(c: str) -> str fails { Bad } {
+    let low = freefall.py.lower(c)
+    if one_of(low, COLORS) { return low }
+    if !is_hex_color(c) {
+        fail Bad { reason: "unknown color ${freefall.py.repr(c)}: use a name (red, orange, yellow, green, mint, teal...) or #RRGGBB" }
+    }
+    // Alpha below 0x40 would draw something nobody can see.
+    if c.len() == 9 && c.byte(7) < '4' {
+        fail Bad { reason: "color ${freefall.py.repr(c)} is nearly invisible: alpha at least 40" }
+    }
+    low
+}
+
+fn read_options(verb: str, opts: [str], mut a: Args) fails { Bad } {
+    for o in opts {
+        let at = find_any(o, "=")
+        let eq = at < o.len()
+        let key = freefall.py.lower(o[..at])
+        let value: str = if eq { o[at + 1..] } else { "" }
+        if o.starts_with("@") || (key == "id" && eq) {
+            let name: str = if o.starts_with("@") { o[1..] } else { value }
+            if !is_id(name) { fail Bad { reason: "bad id ${freefall.py.repr(o)}: 1-24 letters, digits, - or _" } }
+            a.set_text("id", name)
+        } else if key == "keep" && !eq {
+            a.set("keep", .Flag(true))
+        } else if key == "straight" && !eq && verb == "arrow" {
+            a.set("straight", .Flag(true))
+        } else if (key == "color" || key == "colour") && eq {
+            a.set_text("color", color(value)?)
+        } else if !eq && one_of(key, COLORS) {
+            a.set_text("color", key)
+        } else if key == "icon" && eq && takes_icon(verb) {
+            if !is_icon(value) {
+                fail Bad { reason: "bad icon ${freefall.py.repr(value)}: an SF Symbol name like star.fill" }
+            }
+            if value == "apple.logo" || value == "applelogo" {
+                fail Bad { reason: "icon ${freefall.py.repr(value)} is not allowed: a drawing never wears the system's marks" }
+            }
+            a.set_text("icon", value)
+        } else if key == "width" && eq && takes_width(verb) {
+            let w = freefall.py.number(value) ?? 0
+            if w < 1 || w > MAX_WIDTH { fail Bad { reason: "width must be 1-$MAX_WIDTH" } }
+            a.set_int("width", w)
+        } else if key == "speed" && eq && (is_ink(verb) || verb == "stroke") {
+            let s = match freefall.py.lower(value) {
+                "slow" => 300,
+                "normal" => 700,
+                "fast" => 1600,
+                _ => freefall.py.number(value) ?? 0,
+            }
+            if s < MIN_SPEED || s > MAX_SPEED {
+                fail Bad { reason: "speed must be slow, normal, fast or $MIN_SPEED-$MAX_SPEED" }
+            }
+            a.set_int("speed", s)
+        } else {
+            fail Bad { reason: "unknown $verb option ${freefall.py.repr(o)}" }
+        }
+    }
+}
+
+/// The element number in `#12`.
+fn element_token(t: str) -> Option<i64> {
+    let cs = freefall.py.chars(t)
+    if cs.len() < 2 || cs.len() > 7 || cs[0] != '#' { return .None }
+    for i in 1..cs.len() {
+        if !freefall.py.is_digit(cs[i]) { return .None }
+    }
+    .Some(freefall.py.int(cs.view_of()[1..]))
+}
+
+/// Read the shape's coordinates into `a`.
+fn read_shape(verb: str, n: [i64], bounds: Bounds, mut a: Args) fails { Bad } {
+    let count = n.len()
+    if number_count(verb) is .Some(want) {
+        if count != want { fail Bad { reason: usage(verb) } }
+    } else if verb == "stroke" {
+        if count % 2 != 0 || count < 4 || count > 2 * MAX_STROKE_POINTS { fail Bad { reason: usage(verb) } }
+    } else if is_ink(verb) {
+        if count % 2 != 0 || count < 4 || count > 2 + 2 * MAX_INK_MOVES {
+            fail Bad { reason: "$verb needs X Y then 1-$MAX_INK_MOVES moves DX DY" }
+        }
+    } else if verb == "answer" && count != 0 && count != 2 {
+        fail Bad { reason: usage(verb) }
+    }
+    if is_rect_shape(verb) || (verb == "erase" && count == 4) {
+        let x = n[0]
+        let y = n[1]
+        let w = n[2]
+        let h = n[3]
+        if !bounds.contains(x, y) { fail Bad { reason: "$verb corner $x,$y outside screenshot" } }
+        if w <= 0 || h <= 0 { fail Bad { reason: "$verb needs positive W H" } }
+        if bounds.size() is .Some(s) {
+            if x + w > s.x || y + h > s.y { fail Bad { reason: "$verb $x,$y ${w}x$h runs outside screenshot" } }
+        }
+        set_rect(mut a, x, y, w, h)
+    } else if verb == "circle" {
+        if !bounds.contains(n[0], n[1]) { fail Bad { reason: "circle centre ${n[0]},${n[1]} outside screenshot" } }
+        if n[2] <= 0 { fail Bad { reason: "circle needs a positive R" } }
+        if bounds.size() is .Some(s) {
+            if n[2] > std.num.max(s.x, s.y) { fail Bad { reason: "circle R larger than the screenshot" } }
+        }
+        a.set_int("x", n[0])
+        a.set_int("y", n[1])
+        a.set_int("r", n[2])
+    } else if verb == "line" || verb == "arrow" {
+        if !(bounds.contains(n[0], n[1]) && bounds.contains(n[2], n[3])) {
+            fail Bad { reason: "$verb point outside screenshot" }
+        }
+        if n[0] == n[2] && n[1] == n[3] { fail Bad { reason: "$verb needs two different points" } }
+        set_segment(mut a, n)
+    } else if verb == "stroke" {
+        let pts = pairs(n)
+        for p in pts {
+            if !bounds.contains(p.x, p.y) { fail Bad { reason: "stroke point outside screenshot" } }
+        }
+        a.set("pts", .Points(pts))
+    } else if is_ink(verb) {
+        if !bounds.contains(n[0], n[1]) { fail Bad { reason: "$verb start ${n[0]},${n[1]} outside screenshot" } }
+        let x = n[0]
+        let y = n[1]
+        let moves = pairs(n[2..])
+        for m in moves {
+            x += m.x
+            y += m.y
+            if !bounds.contains(x, y) { fail Bad { reason: "$verb runs outside screenshot at $x,$y" } }
+        }
+        a.set_int("x", n[0])
+        a.set_int("y", n[1])
+        a.set("moves", .Points(moves))
+    } else if count == 2 {
+        if !bounds.contains(n[0], n[1]) { fail Bad { reason: "$verb ${n[0]},${n[1]} outside screenshot" } }
+        a.set_int("x", n[0])
+        a.set_int("y", n[1])
+    }
+}
+
+fn pairs(n: [i64]) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for i in 0..n.len() / 2 { out.push(Point { x: n[i * 2], y: n[i * 2 + 1] }) }
+    out
+}
+
+fn set_rect(mut a: Args, x: i64, y: i64, w: i64, h: i64) {
+    a.set_int("x", x)
+    a.set_int("y", y)
+    a.set_int("w", w)
+    a.set_int("h", h)
+}
+
+fn set_segment(mut a: Args, n: [i64]) {
+    a.set_int("x1", n[0])
+    a.set_int("y1", n[1])
+    a.set_int("x2", n[2])
+    a.set_int("y2", n[3])
+}
+
+/// One drawing line, or `.None` for prose such as "Step 1: open it". A capitalized line that
+/// does not parse is prose too, so it is never reported as a broken command.
+fn parse_draw(verb: str, capitalized: bool, rest: str, raw: str, index: i64, bounds: Bounds, elements: Option<Elements>) -> Option<Command> fails { Bad } {
+    if verb == "clear" {
+        if !rest.is_empty() { return .None }
+        return .Some(canonical("clear", Args.new(), "clear", raw, index))
+    }
+    if !capitalized { return draw_command(verb, false, rest, raw, index, bounds, elements)? }
+    try { draw_command(verb, true, rest, raw, index, bounds, elements)? } catch { Bad { .. } => .None }
+}
+
+fn draw_command(verb: str, capitalized: bool, rest: str, raw: str, index: i64, bounds: Bounds, elements: Option<Elements>) -> Option<Command> fails { Bad } {
+    let toks = draw_tokens(rest)?
+    if verb == "answer" && !toks.is_empty() && toks[0].starts_with(":") {
+        let first: str = toks[0][1..].clone()
+        if first.is_empty() { toks.drop_front(1) } else { toks[0] = first }
+    }
+    if toks.is_empty() { return .None }
+    let first = toks[0].clone()
+    let starts = freefall.py.number(first).is_some() || element_token(first).is_some() || is_quoted(first)
+        || (verb == "erase" && first.starts_with("@"))
+    if !starts {
+        if verb != "answer" || capitalized { return .None }
+        // `answer The menu is at the top`: the rest is the text.
+        let from: u64 = 0
+        while from < rest.len() && rest.byte(from) == ':' { from += 1 }
+        let body = freefall.py.strip(rest[from..]).replace("\"", "\\\"")
+        toks = ["\"$body\""]
+    }
+    let a = Args.new()
+    let i: u64 = 0
+    if verb == "step" {
+        let .Some(k) = freefall.py.number(first) else { fail Bad { reason: usage(verb) } }
+        if k < 1 || k > MAX_STEP { fail Bad { reason: "step number must be 1-$MAX_STEP" } }
+        a.set_int("n", k)
+        i = 1
+    }
+    let element: Option<i64> = if i < toks.len() { element_token(toks[i]) } else { .None }
+    let numbers: Vec<i64> = []
+    if element.is_some() {
+        if !one_of(verb, ELEMENT_SHAPES) { fail Bad { reason: "$verb takes coordinates, not #N" } }
+        i += 1
+    } else {
+        while i < toks.len() {
+            let .Some(v) = freefall.py.number(toks[i]) else { break }
+            numbers.push(v)
+            i += 1
+        }
+    }
+    let label: Option<str> = .None
+    if i < toks.len() && is_quoted(toks[i]) {
+        label = .Some(draw_text(toks[i], verb)?)
+        if !takes_label(verb) && !needs_text(verb) { fail Bad { reason: "$verb takes no text" } }
+        i += 1
+    }
+    let opts = Args.new()
+    read_options(verb, toks.view_of()[i..], mut opts)?
+    if needs_text(verb) && label.is_none() { fail Bad { reason: usage(verb) } }
+    let kind = verb.clone()
+    if element is .Some(n) {
+        kind = "el_$verb"
+        set_element(mut a, n, elements)?
+    } else {
+        if verb == "erase" {
+            let by_id = numbers.is_empty() && opts.has("id") && opts.items.len() == 1
+            let by_rect = numbers.len() == 4 && opts.items.is_empty()
+            if !by_id && !by_rect { fail Bad { reason: usage(verb) } }
+        }
+        read_shape(verb, numbers, bounds, mut a)?
+    }
+    if label is .Some(t) { a.set_text(if needs_text(verb) { "text" } else { "label" }, t) }
+    a.items.append_move(move opts.items)
+    let line = draw_line(kind, a)
+    .Some(canonical(kind, move a, line, raw, index))
+}
+
+/// A command with its canonical line, keeping what the model wrote when the two differ.
+fn canonical(verb: str, move a: Args, line: str, written: str, index: i64) -> Command {
+    let source: Option<str> = if line == written { .None } else { .Some(written.clone()) }
+    Command { verb: verb.clone(), args: move a, raw: line.clone(), index, source }
+}
+
+fn push_ints(mut out: str, a: Args, keys: [str]) {
+    for k in keys {
+        out.push(" ")
+        out.push_i64(a.int(k))
+    }
+}
+
+fn push_points(mut out: str, points: [Point]) {
+    for p in points {
+        out.push(" ")
+        out.push_i64(p.x)
+        out.push(" ")
+        out.push_i64(p.y)
+    }
+}
+
+/// The canonical text of a drawing command, which is what a client parses.
+pub fn draw_line(kind: str, a: Args) -> str {
+    let verb = base_verb(kind)
+    let out = verb.clone()
+    if verb == "step" { push_ints(mut out, a, ["n"]) }
+    if a.has("el") {
+        out.push(" #")
+        out.push_i64(a.int("el"))
+    } else if (is_rect_shape(verb) || verb == "erase") && a.has("w") {
+        push_ints(mut out, a, ["x", "y", "w", "h"])
+    } else if verb == "circle" {
+        push_ints(mut out, a, ["x", "y", "r"])
+    } else if verb == "line" || verb == "arrow" {
+        push_ints(mut out, a, ["x1", "y1", "x2", "y2"])
+    } else if verb == "stroke" {
+        push_points(mut out, a.points("pts"))
+    } else if a.has("x") {
+        push_ints(mut out, a, ["x", "y"])
+        push_points(mut out, a.points("moves"))
+    }
+    for key in ["label", "text"] {
+        let t = a.text(key)
+        if !t.is_empty() {
+            out.push(" ")
+            out.push(quote(t))
+        }
+    }
+    if a.has("id") { out.push(" @${a.text("id")}") }
+    for key in ["color", "icon"] {
+        if a.has(key) { out.push(" $key=${a.text(key)}") }
+    }
+    for key in ["width", "speed"] {
+        if a.has(key) { out.push(" $key=${a.int(key)}") }
+    }
+    if a.flag("straight") { out.push(" straight") }
+    if a.flag("keep") { out.push(" keep") }
+    out
+}
+
+/// A drawing written on the 0-1000 grid, in screenshot pixels.
+fn draw_to_frame(cmd: Command, width: i64, height: i64) -> Command fails { Bad } {
+    if !is_draw_verb(cmd.verb) { return cmd.clone() } // element shapes carry no coordinates
+    let from = cmd.args
+    let a = cmd.args.clone()
+    let verb = cmd.verb.clone()
+    points_to_frame(mut a, width, height)
+    if (verb == "line" || verb == "arrow") && a.int("x1") == a.int("x2") && a.int("y1") == a.int("y2") {
+        fail Bad { reason: "$verb needs two different points in pixels" }
+    }
+    if a.has("w") {
+        a.set_int("w", std.num.min(grid_length(from.int("w"), width), width - a.int("x")))
+        a.set_int("h", std.num.min(grid_length(from.int("h"), height), height - a.int("y")))
+    }
+    if a.has("r") {
+        let size = freefall.py.round((width + height).to_f64() / 2.0)
+        a.set_int("r", grid_length(from.int("r"), size))
+    }
+    if a.has("pts") {
+        let pts: Vec<Point> = []
+        for p in from.points("pts") { pts.push(Point { x: grid_point(p.x, width), y: grid_point(p.y, height) }) }
+        a.set("pts", .Points(pts))
+    }
+    if a.has("moves") {
+        let grid = Point { x: from.int("x"), y: from.int("y") }
+        let at = Point { x: a.int("x"), y: a.int("y") }
+        let moves: Vec<Point> = []
+        let moved = false
+        for m in from.points("moves") {
+            grid = Point { x: grid.x + m.x, y: grid.y + m.y }
+            let next = Point { x: grid_point(grid.x, width), y: grid_point(grid.y, height) }
+            if next != at { moved = true }
+            moves.push(Point { x: next.x - at.x, y: next.y - at.y })
+            at = next
+        }
+        if !moved { fail Bad { reason: "$verb needs a path longer than one pixel" } }
+        a.set("moves", .Points(moves))
+    }
+    let raw = draw_line(verb, a)
+    Command { verb, args: move a, raw, index: cmd.index, source: .Some(cmd.as_written()) }
+}
