@@ -90,6 +90,14 @@ jobs:
           hdiutil detach -quiet "$RUNNER_TEMP/image" || true
           codesign --verify --strict /Applications/Actwell.app
           tools/try_mac_app.sh /Applications/Actwell.app evidence
+      - name: PICTURES
+        if: always()
+        shell: bash
+        run: |
+          cd evidence
+          if [ "$RUNNER_OS" = macOS ]; then mkdir j; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "j/${f%.png}.jpg" > /dev/null; done; cd j; fi
+          for f in first-*.* app-*.*; do echo "PIC $f"; base64 < "$f" | tr -d '\n' | fold -w 4000; echo; echo "END"; done
+          rm -rf ../j
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -165,6 +173,14 @@ jobs:
           desktop/dist/Actwell/actwell-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
           cat evidence/codex.txt
           grep -q "Codex is not signed in" evidence/codex.txt
+      - name: PICTURES
+        if: always()
+        shell: bash
+        run: |
+          cd evidence
+          if [ "$RUNNER_OS" = macOS ]; then mkdir j; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "j/${f%.png}.jpg" > /dev/null; done; cd j; fi
+          for f in first-*.* app-*.*; do echo "PIC $f"; base64 < "$f" | tr -d '\n' | fold -w 4000; echo; echo "END"; done
+          rm -rf ../j
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
