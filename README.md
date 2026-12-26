@@ -6,8 +6,9 @@ A rewrite of [Freefall](https://github.com/walidboulanouar/freefall), the open-s
 sees your screen and uses your computer, in the [Blood](https://github.com/anomalyco/blood)
 language.
 
-**This is work in progress. It cannot control a computer yet**: there is no app, no screen capture
-and no clicking. It can show a screenshot to a model and print what it would do.
+**This is work in progress.** There is a first Mac app that sees the screen, clicks and types, with
+your agreement. It is young: keep the questions on, and stay in front of it. Windows and Linux only
+have the command line for now.
 
 ## What works
 
@@ -17,15 +18,53 @@ and no clicking. It can show a screenshot to a model and print what it would do.
 | Safety rules: what is refused, what always asks first, what needs a risk check, on macOS, Windows and Linux | done |
 | `freefall check`, to try both in a terminal | done |
 | Models: Ollama, LM Studio, vLLM and other OpenAI-compatible servers on this computer | done, tried with a pretend server only |
+| Models: your ChatGPT subscription, through the Codex CLI or app that you installed | done, tried with the real Codex 0.180 against a pretend server |
 | Models: OpenAI, OpenRouter | written, never tried with the real services |
 | `freefall run`, a dry run on a screenshot | first version, simpler than the original's |
-| Risk score by a model | not started |
+| Mac app (Apple Silicon, macOS 15 or later): screenshots, mouse, keyboard, questions, stop | first version |
+| Automations: a session becomes a skill for an agent, or a Blood program, and can be launched again | first version |
+| Risk score by a model | not started: what needs one asks you instead |
+| Zoom (`inspect`), drawings over the screen, task list, voice | not started |
 | Anthropic, Gemini and the other providers | not started |
-| Screen capture, mouse, keyboard, voice | not started |
-| Mac, Windows and Linux apps | not started |
+| Windows and Linux apps | not started |
 
-The Mac app will need a little Swift for screen capture, the microphone and clicks. Everything else
-is meant to stay in Blood.
+The Mac app is a little Swift around the Blood program: Swift takes the screenshots, posts the events
+and shows the windows. Everything is decided in Blood.
+
+## The Mac app
+
+You need a Mac with Apple Silicon and macOS 15 or later, Apple's command line tools
+(`xcode-select --install`) and Blood 0.0.23 (`tools/install_blood.sh`). Then:
+
+```sh
+mac/bundle.sh
+open mac/build/Freefall.app
+```
+
+macOS asks for two permissions: Screen Recording and Accessibility. A build without your own signing
+identity is a new app for macOS each time, so it asks again after each build.
+
+- **Models.** Choose one in Settings. With a ChatGPT subscription, install Codex, run `codex login`,
+  and choose "ChatGPT subscription". Codex runs locked down: no shell, no apps, no MCP servers, a
+  read-only sandbox. Freefall never reads your sign-in.
+- **Questions.** Each click and each text asks first, unless you turn that off. What sends, deletes or
+  closes always asks. Dangerous commands are refused.
+- **Stop.** Esc, or the button on the panel. Everything that is held down is released.
+- **Privacy.** Screenshots go to the model you chose. The windows of password managers and of Freefall
+  are left out of them.
+
+## Automations
+
+At the end of a session, Freefall offers to automate it:
+
+- **With an agent**: a `SKILL.md` with the goal, the steps in words and what was done. A model follows
+  it again, looking at the screen, so it copes with windows that moved. Other agents can read it too.
+- **With code**: a `main.blood` that gives the same lines again, without a model. It is faster and
+  always the same, but blind. It needs Blood to run, and the same display size. The program can only
+  print: its `main` has no right to files or to the network, and Freefall checks every line it prints.
+
+They are in `~/.freefall-in-blood/automations`, one folder each, and in the Automations tab, which
+launches them. They hold what was typed during the session: read them before you share them.
 
 ## Try it
 
@@ -58,13 +97,14 @@ With [Ollama](https://ollama.com) running and a model that reads pictures:
 ./freefall run --provider ollama:qwen2.5vl:7b --image screenshot.png --text "open the settings"
 ```
 
-It prints each line the model writes, with what Freefall would do. Nothing is executed. Without a
+`--provider chatgpt:default` uses your ChatGPT subscription. It prints each line the model writes, with what Freefall would do. Nothing is executed. Without a
 model, `python3 tools/fake_model.py` pretends to be one: use `--provider vllm:test`.
 
 `openai:NAME` and `openrouter:NAME` read their key from `OPENAI_API_KEY` and `OPENROUTER_API_KEY`.
 The screenshot is sent to them. Know this before you use a key: the encrypted connection is made by
 Blood's own TLS code, which its authors call early, unaudited and not for production. Use a key with
-a low spending limit, or stay with a local model.
+a low spending limit, or stay with a local model. (With a ChatGPT subscription, Codex makes the
+connection itself.)
 
 ## Tests
 
@@ -77,15 +117,22 @@ original) and compare each one: about 24,000 command lines, 54,000 typed texts a
 through the safety rules, plus templates tried with 17,228 different characters. They pass only with
 no difference at all.
 
+`tools/try_session.sh ./freefall` tries a whole session and its automations with a pretend model and
+a pretend app. `tools/try_mac_app.sh mac/build/Freefall.app evidence` tries the real Mac app in a
+window of its own. GitHub runs all of this on macOS and Linux for every change.
+
 ## Layout
 
 - `py/`: text read the way Python reads it, since the original's rules depend on it
 - `lines/`: the command lines
 - `gate/`: the safety rules
 - `model/`: what a model is told, and how it is reached
-- `agent/`: one task, turn after turn
+- `act/`: a command as mouse and keyboard events, and places on the screen
+- `agent/`: one task, turn after turn, and the conversation with an app (`agent/app.blood`)
+- `auto/`: the automations
+- `mac/`: the Mac app
 - `tools/fake_model.py`: a pretend model server
-- `main.blood`: the command line
+- `main.blood`, `serve.blood`: the command line, and one task for an app
 
 ## License
 
