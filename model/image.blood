@@ -1,5 +1,5 @@
 /// The screenshot a model looks at.
-namespace freefall.model
+namespace deskmarshal.model
 
 pub struct Image {
     pub width: i64,

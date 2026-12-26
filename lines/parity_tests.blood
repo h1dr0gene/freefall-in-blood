@@ -1,6 +1,6 @@
 /// Every line, reply and key name in Freefall's own fixture, checked against what its Python brain
 /// answered. `fixtures/lines_cases.json.gz` is the file the original ships for its Rust port.
-namespace freefall.lines
+namespace deskmarshal.lines
 
 /// Same JSON, whatever the order of the keys.
 fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
@@ -105,7 +105,8 @@ test "every line parses as in Python" {
             let els = case_elements(tables, field(c, "e"))
             let windows = field(c, "k").as_bool() ?? false
             let got = projected(parse_line(line, bounds_of(c), field(c, "i").as_i64() ?? 0, els, windows))
-            let want = field(c, "o")
+            // This program has another name.
+            let want = std.json.decode<std.json.Value>(std.text.replace(std.json.encode(field(c, "o")), "code: Freefall never", "code: this app never")) catch { _ => .Null }
             if !same_json(got, want) {
                 report(line, got, want, bad)
                 bad += 1
@@ -298,7 +299,7 @@ test "line templates read every swept character as Python does" {
                 for k in 0..width { want = want * 64 + digit64(code.byte(j * width + k)) }
                 let c: str = ""
                 c.push_scalar(domain[j])
-                let shown = freefall.py.repr(c)
+                let shown = deskmarshal.py.repr(c)
                 let escaped = shown[1..shown.len() - 1].clone()
                 let line = template.replace("{}", c)
                 let got = marked(projected(parse_line(line, bounds, 0, sample, false)), c, escaped)

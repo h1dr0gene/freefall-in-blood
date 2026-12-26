@@ -1,4 +1,4 @@
-namespace freefall.py
+namespace deskmarshal.py
 
 test "lower follows Python" {
     assert lower("CMD") == "cmd"

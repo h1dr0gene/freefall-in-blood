@@ -1,4 +1,4 @@
-"""The Blood program, `freefall session`, and what it says."""
+"""The Blood program, `deskmarshal session`, and what it says."""
 
 import json
 import os
@@ -10,17 +10,17 @@ from pathlib import Path
 
 # What the brain gets of the environment, besides the key of the chosen provider.
 KEPT = [
-    "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "CODEX_HOME", "FREEFALL_CODEX_BIN",
+    "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "CODEX_HOME", "DESKMARSHAL_CODEX_BIN",
     "USERPROFILE", "USERNAME", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA",
 ]
 HIDDEN = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
 
 
 def program() -> str:
-    if os.environ.get("FREEFALL_BRAIN"):
-        return os.environ["FREEFALL_BRAIN"]
+    if os.environ.get("DESKMARSHAL_BRAIN"):
+        return os.environ["DESKMARSHAL_BRAIN"]
     here = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
-    return str(here / ("freefall-brain.exe" if sys.platform == "win32" else "freefall-brain"))
+    return str(here / ("deskmarshal-brain.exe" if sys.platform == "win32" else "deskmarshal-brain"))
 
 
 def environment(secrets: dict) -> dict:

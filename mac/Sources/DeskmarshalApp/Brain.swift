@@ -20,13 +20,13 @@ struct BrainMessage: Decodable {
 /// The Blood program, inside the app.
 enum Brain {
     static var executable: URL {
-        if let path = ProcessInfo.processInfo.environment["FREEFALL_BRAIN"] { return URL(fileURLWithPath: path) }
-        return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/freefall-brain")
+        if let path = ProcessInfo.processInfo.environment["DESKMARSHAL_BRAIN"] { return URL(fileURLWithPath: path) }
+        return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/deskmarshal-brain")
     }
 
     /// What the brain gets of the environment, and the key of the chosen provider.
     static func environment(_ secrets: [String: String]) -> [String: String] {
-        let kept = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "CODEX_HOME", "FREEFALL_CODEX_BIN", "__CF_USER_TEXT_ENCODING"]
+        let kept = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "CODEX_HOME", "DESKMARSHAL_CODEX_BIN", "__CF_USER_TEXT_ENCODING"]
         var env = ProcessInfo.processInfo.environment.filter { kept.contains($0.key) }
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         return env.merging(secrets) { $1 }
@@ -48,12 +48,12 @@ enum Brain {
     }
 }
 
-/// A running `freefall session`. Messages come on the main queue.
+/// A running `deskmarshal session`. Messages come on the main queue.
 final class BrainProcess {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private let writing = DispatchQueue(label: "freefall.brain.write")
+    private let writing = DispatchQueue(label: "deskmarshal.brain.write")
 
     /// `onEnd` runs once, after the last message.
     func start(_ program: URL, secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {

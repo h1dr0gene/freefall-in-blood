@@ -1,6 +1,6 @@
 /// What the gate does where the recorded cases do not reach: a search without budget left, a
 /// pattern it cannot read, and texts made to be slow.
-namespace freefall.gate
+namespace deskmarshal.gate
 
 fn repeated(unit: str, n: u64) -> str {
     let out: str = ""
@@ -9,7 +9,7 @@ fn repeated(unit: str, n: u64) -> str {
         out.push(unit)
         left -= 1
     }
-    freefall.py.prefix(out, n)
+    deskmarshal.py.prefix(out, n)
 }
 
 fn is_refused(pattern: str) -> bool {
@@ -29,7 +29,7 @@ test "a pattern the translation does not know is refused" {
 
 test "a search that runs out of budget is a refusal" {
     let slow = "(?:a|a)*(?:a|a)*(?:a|a)*b"
-    let text = freefall.py.chars(repeated("a", 2000))
+    let text = deskmarshal.py.chars(repeated("a", 2000))
     let p = Patterns.new()?
     let hard = try { Pattern.new(slow, Flags {})?.matches(text)? } catch {
         TooHard {} => true,
@@ -55,11 +55,19 @@ test "texts made to be slow are judged in time" {
                 let v = g.check_text(text)
                 let ms = (std.sys.Clock.now() - from) / 1_000_000
                 if ms > 200 {
-                    std.sys.Stdio.eprintln("${freefall.py.repr(u)} after ${freefall.py.repr(head)}: $ms ms, ${shown(v)}")
+                    std.sys.Stdio.eprintln("${deskmarshal.py.repr(u)} after ${deskmarshal.py.repr(head)}: $ms ms, ${shown(v)}")
                 }
                 assert ms < 2000
             }
         }
+    }
+}
+
+test "this program cannot be started behind the user's back" {
+    let g = Gate.new(.Linux)?
+    for name in ["freefall", "deskmarshal"] {
+        assert shown(g.check_text("$name run --text hi")).starts_with("confirm")
+        assert shown(g.check_text("$name run --no-confirm --text hi")).starts_with("deny")
     }
 }
 

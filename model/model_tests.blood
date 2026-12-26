@@ -1,5 +1,5 @@
 /// What the model is told, against the original's own texts, and how its server's answers are read.
-namespace freefall.model
+namespace deskmarshal.model
 
 fn load(name: str) -> std.json.Value needs { std.sys.Fs } {
     let packed = std.sys.Fs.read("fixtures/$name") catch { _ => [] }
@@ -15,7 +15,7 @@ fn strings(v: std.json.Value) -> Vec<str> {
 
 fn string(v: std.json.Value, key: str) -> str { member(v, key).as_str() ?? "" }
 
-fn space_of(v: std.json.Value) -> freefall.lines.Space { if string(v, "space") == "norm1000" { .Grid } else { .Pixels } }
+fn space_of(v: std.json.Value) -> deskmarshal.lines.Space { if string(v, "space") == "norm1000" { .Grid } else { .Pixels } }
 
 test "the model reads the same texts as in Python" {
     provide { std.sys.Host } {
@@ -24,7 +24,7 @@ test "the model reads the same texts as in Python" {
         for i in 0..systems.len() {
             let .Some(view) = systems.at_view(i) else { break }
             let c = view.to_owned()
-            assert system_prompt(freefall.gate.Platform.parse(string(c, "platform")) ?? .Linux, space_of(c)) == string(c, "text")
+            assert system_prompt(deskmarshal.gate.Platform.parse(string(c, "platform")) ?? .Linux, space_of(c)) == string(c, "text")
         }
         let contexts = member(f, "contexts")
         for i in 0..contexts.len() {

@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          tools/try_session.sh evidence/freefall 2>&1 | tee evidence/session.log
+          tools/try_session.sh evidence/deskmarshal 2>&1 | tee evidence/session.log
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -70,10 +70,10 @@ jobs:
       - name: Build the app
         run: mac/bundle.sh
       - name: Pack the app
-        run: ditto -c -k --keepParent mac/build/Freefall.app Freefall-Mac.zip
+        run: ditto -c -k --keepParent mac/build/Deskmarshal.app Deskmarshal-Mac.zip
       - name: Try it on this Mac
         timeout-minutes: 5
-        run: tools/try_mac_app.sh mac/build/Freefall.app evidence
+        run: tools/try_mac_app.sh mac/build/Deskmarshal.app evidence
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -82,7 +82,7 @@ jobs:
         with:
           name: Mac-app
           path: |
-            Freefall-Mac.zip
+            Deskmarshal-Mac.zip
             evidence
   desktop-app:
     name: App for ${{ matrix.name }}
@@ -114,23 +114,23 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
-          tar -C desktop/dist -czf Freefall-Linux.tar.gz Freefall
-          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall'
+          tar -C desktop/dist -czf Deskmarshal-Linux.tar.gz Deskmarshal
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal'
       - name: Try it on Windows
         if: runner.os == 'Windows'
         timeout-minutes: 5
         run: |
-          powershell -Command "Compress-Archive -Path desktop/dist/Freefall -DestinationPath Freefall-Windows.zip"
-          tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall.exe
+          powershell -Command "Compress-Archive -Path desktop/dist/Deskmarshal -DestinationPath Deskmarshal-Windows.zip"
+          tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal.exe
       - name: Without a sign-in, the real Codex is found and says so
         run: |
           # Where npm puts it on a user's Windows.
           if [ "$RUNNER_OS" = Windows ]; then export NPM_CONFIG_PREFIX="$APPDATA\\npm"; fi
           npm install --silent -g @openai/codex@0.180.0
           find "$(npm root -g)" -name "codex*" -path "*bin*" -size +1000k
-          if [ "$RUNNER_OS" = Linux ]; then export FREEFALL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
+          if [ "$RUNNER_OS" = Linux ]; then export DESKMARSHAL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
           python3 -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))" || python -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))"
-          desktop/dist/Freefall/freefall-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
+          desktop/dist/Deskmarshal/deskmarshal-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
           cat evidence/codex.txt
           grep -q "Codex is not signed in" evidence/codex.txt
       - name: Seal the evidence
@@ -141,7 +141,7 @@ jobs:
         with:
           name: ${{ matrix.name }}-app
           path: |
-            Freefall-*
+            Deskmarshal-*
             evidence
   # Together, so that the three apps are always the same version.
   publish:
@@ -161,20 +161,19 @@ jobs:
     steps:
       - name: Put the apps in the test version
         run: |
-          printf 'Freefall for Mac, Windows and Linux. They are replaced together when a change passes every test: the SHA256SUMS files say from which commit, and the evidence files hold what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
-          gh release view preview > /dev/null 2>&1 || gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md
-          # The apps must not change while they are being tried, on 26 December 2026.
-          now=$(date -u +%s)
-          if [ "$now" -ge "$(date -u -d '2026-12-26 07:30' +%s)" ] && [ "$now" -lt "$(date -u -d '2026-12-26 20:00' +%s)" ]; then
-            echo "::warning::Not published: the test version is in use today."
+          printf 'Deskmarshal for Mac, Windows and Linux. They are replaced together when a change passes every test: the SHA256SUMS files say from which commit, and the evidence files hold what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
+          # Until the version with the old name has been tried.
+          if [ "$(date -u +%s)" -lt "$(date -u -d '2026-12-26 09:00' +%s)" ]; then
+            echo "::warning::Not published yet."
             exit 0
           fi
+          gh release view preview > /dev/null 2>&1 || gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md
           # Everything is here before anything is replaced.
           for app in $APPS; do
             gh run download "$GITHUB_RUN_ID" -n "$app-app" -D "$app"
-            (cd "$app" && zip -qr "../evidence-$app.zip" evidence)
-            mv "$app"/Freefall-* .
-            { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum "Freefall-$app".* "evidence-$app.zip"; } | tee "SHA256SUMS-$app"
+            (cd "$app" && zip -qr "../evidence-Deskmarshal-$app.zip" evidence)
+            mv "$app"/Deskmarshal-* .
+            { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum "Deskmarshal-$app".* "evidence-Deskmarshal-$app.zip"; } | tee "SHA256SUMS-Deskmarshal-$app"
           done
-          gh release upload preview --clobber Freefall-*.* evidence-*.zip SHA256SUMS-*
+          gh release upload preview --clobber Deskmarshal-*.* evidence-*.zip SHA256SUMS-*
           gh release edit preview --notes-file notes.md

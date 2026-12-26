@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .words import t
 
-FILE = Path.home() / ".freefall-in-blood" / "app.json"
+FILE = Path.home() / ".deskmarshal" / "app.json"
 
 # The models the window offers: name, title, the variable that holds the key.
 PROVIDERS = {
@@ -19,8 +19,8 @@ PROVIDERS = {
 
 def help_for(provider: str) -> str:
     if provider == "chatgpt":
-        return t("Uses the Codex that you installed, with your ChatGPT sign-in. Freefall never sees your password. Leave the model empty to let Codex choose. If it says you are not signed in, run: codex login",
-                 "Utilise le Codex que tu as installé, avec ta connexion ChatGPT. Freefall ne voit jamais ton mot de passe. Laisse le modèle vide pour laisser Codex choisir. S'il dit que tu n'es pas connecté, lance : codex login")
+        return t("Uses the Codex that you installed, with your ChatGPT sign-in. Deskmarshal never sees your password. Leave the model empty to let Codex choose. If it says you are not signed in, run: codex login",
+                 "Utilise le Codex que tu as installé, avec ta connexion ChatGPT. Deskmarshal ne voit jamais ton mot de passe. Laisse le modèle vide pour laisser Codex choisir. S'il dit que tu n'es pas connecté, lance : codex login")
     if provider == "ollama":
         return t("Screenshots only go to this Ollama. Choose a model that reads pictures. Leave the address empty for this computer, or write http://ADDRESS:11434/v1.",
                  "Les captures d'écran ne vont qu'à cet Ollama. Choisis un modèle qui lit les images. Laisse l'adresse vide pour cet ordinateur, ou écris http://ADRESSE:11434/v1.")

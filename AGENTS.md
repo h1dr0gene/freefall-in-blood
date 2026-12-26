@@ -8,14 +8,14 @@ unless they say `mut` or `move`, and names are written in full, without imports.
 ```sh
 tools/install_blood.sh && blood pkg fetch
 blood check && blood test --release --show-output
-blood build --release -o freefall && tools/try_session.sh ./freefall
+blood build --release -o deskmarshal && tools/try_session.sh ./deskmarshal
 ```
 
 ## Code Review Rules
 
 ### Nothing runs without the rules
 
-Every line that moves the mouse or types must go through `freefall.gate` first: refused lines never
+Every line that moves the mouse or types must go through `deskmarshal.gate` first: refused lines never
 run, and `ask` lines always ask the user, also in automations. Look for a way around it.
 
 ### Nothing stays down, and stop means stop

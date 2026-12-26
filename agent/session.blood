@@ -1,8 +1,8 @@
 /// One task given to a model: what each of its lines would do, and what it is told next. Nothing is
 /// executed here: `agent/live.blood` does that.
-namespace freefall.agent
+namespace deskmarshal.agent
 
-/// What Freefall would do with one line.
+/// What Deskmarshal would do with one line.
 pub struct Answer {
     /// `run`, `score`, `ask`, `refuse` or `invalid`.
     pub outcome: str,
@@ -11,18 +11,18 @@ pub struct Answer {
 }
 
 /// Judge one parsed line, and remember the keys it would hold.
-pub fn judge(mut g: freefall.gate.Gate, p: freefall.lines.Parsed) -> Answer {
+pub fn judge(mut g: deskmarshal.gate.Gate, p: deskmarshal.lines.Parsed) -> Answer {
     let a = verdict_on(g, p)
-    if a.outcome != "refuse" && p is .Command(c) { g.note_ran(freefall.gate.Line.of(c)) }
+    if a.outcome != "refuse" && p is .Command(c) { g.note_ran(deskmarshal.gate.Line.of(c)) }
     a
 }
 
 /// Judge one parsed line. Nothing is remembered: it has not run yet.
-fn verdict_on(g: freefall.gate.Gate, p: freefall.lines.Parsed) -> Answer {
+fn verdict_on(g: deskmarshal.gate.Gate, p: deskmarshal.lines.Parsed) -> Answer {
     match p {
         .Rejected(r) => Answer { outcome: "invalid", line: r.raw.clone(), reason: r.reason.clone() },
         .Command(c) => {
-            let line = freefall.gate.Line.of(c)
+            let line = deskmarshal.gate.Line.of(c)
             if g.check(line, []) is .Some(v) {
                 return Answer { outcome: if v.action == .Deny { "refuse" } else { "ask" }, line: c.raw.clone(), reason: v.reason.clone() }
             }
@@ -49,9 +49,9 @@ pub fn Answer.to_json(a: Answer) -> std.json.Value {
 pub fn Answer.shown(a: Answer) -> str {
     let pad: str = ""
     for _ in a.outcome.len()..8 { pad.push(" ") }
-    let line = if freefall.py.is_printable(a.line) { a.line.clone() } else { freefall.py.repr(a.line) }
+    let line = if deskmarshal.py.is_printable(a.line) { a.line.clone() } else { deskmarshal.py.repr(a.line) }
     if a.reason.is_empty() { return "${a.outcome}$pad$line" }
-    let reason = if freefall.py.is_printable(a.reason) { a.reason.clone() } else { freefall.py.repr(a.reason) }
+    let reason = if deskmarshal.py.is_printable(a.reason) { a.reason.clone() } else { deskmarshal.py.repr(a.reason) }
     "${a.outcome}$pad$line\n        $reason"
 }
 
@@ -67,11 +67,11 @@ pub enum End {
 }
 
 pub struct Session {
-    pub progress: freefall.model.Progress,
+    pub progress: deskmarshal.model.Progress,
     pub end: Option<End>,
-    gate: freefall.gate.Gate,
-    parser: freefall.lines.LineParser,
-    space: freefall.lines.Space,
+    gate: deskmarshal.gate.Gate,
+    parser: deskmarshal.lines.LineParser,
+    space: deskmarshal.lines.Space,
     width: i64,
     height: i64,
     /// What this turn's lines were.
@@ -79,13 +79,13 @@ pub struct Session {
     spoke: bool,
 }
 
-pub fn Session.new(task: str, max_turns: u64, platform: freefall.gate.Platform, space: freefall.lines.Space, width: i64, height: i64) -> Session
-    fails { freefall.gate.BadPattern, freefall.lines.NoFrameSize }
+pub fn Session.new(task: str, max_turns: u64, platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, width: i64, height: i64) -> Session
+    fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize }
 {
     Session {
-        progress: freefall.model.Progress { task: task.clone(), max_turns },
+        progress: deskmarshal.model.Progress { task: task.clone(), max_turns },
         end: .None,
-        gate: freefall.gate.Gate.new(platform)?,
+        gate: deskmarshal.gate.Gate.new(platform)?,
         parser: new_parser(platform, space, width, height)?,
         space, width, height,
         acted: false,
@@ -93,20 +93,20 @@ pub fn Session.new(task: str, max_turns: u64, platform: freefall.gate.Platform, 
     }
 }
 
-fn new_parser(platform: freefall.gate.Platform, space: freefall.lines.Space, width: i64, height: i64) -> freefall.lines.LineParser fails { freefall.lines.NoFrameSize } {
-    let bounds = freefall.lines.Bounds { width: .Some(width), height: .Some(height) }
-    freefall.lines.LineParser.new(bounds, space, .None, platform == .Windows)?
+fn new_parser(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, width: i64, height: i64) -> deskmarshal.lines.LineParser fails { deskmarshal.lines.NoFrameSize } {
+    let bounds = deskmarshal.lines.Bounds { width: .Some(width), height: .Some(height) }
+    deskmarshal.lines.LineParser.new(bounds, space, .None, platform == .Windows)?
 }
 
 /// What the model reads this turn.
-pub fn Session.context(s: Session) -> str { freefall.model.build_context(s.progress, s.width, s.height, s.space, true) }
+pub fn Session.context(s: Session) -> str { deskmarshal.model.build_context(s.progress, s.width, s.height, s.space, true) }
 
 /// Read more of the reply. Lines after `done` do not count.
 pub fn Session.hear(mut s: Session, chunk: str) -> Vec<Answer> { s.take(s.parser.feed(chunk)) }
 
 /// The reply is over. A reply cut at its limit loses its last line, which may be half written:
 /// `press cmd+shift+d` cut short is another command.
-pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { freefall.lines.NoFrameSize } {
+pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { deskmarshal.lines.NoFrameSize } {
     if cut { s.parser.buffer = "" }
     let out = s.take(s.parser.flush())
     if cut { s.progress.feedback.push("Your last reply was cut at its length limit, so its last line did not run. Write fewer lines.") }
@@ -121,13 +121,13 @@ pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { freefa
     out
 }
 
-fn Session.take(mut s: Session, parsed: Vec<freefall.lines.Parsed>) -> Vec<Answer> {
+fn Session.take(mut s: Session, parsed: Vec<deskmarshal.lines.Parsed>) -> Vec<Answer> {
     let out: Vec<Answer> = []
     for p in parsed {
         if s.end is .Some(_) { break }
         let a = judge(mut s.gate, p)
         match p {
-            .Rejected(r) => s.progress.feedback.push("rejected ${freefall.py.repr(r.raw)}: ${r.reason}"),
+            .Rejected(r) => s.progress.feedback.push("rejected ${deskmarshal.py.repr(r.raw)}: ${r.reason}"),
             .Command(c) => {
                 if a.outcome == "refuse" {
                     s.acted = true

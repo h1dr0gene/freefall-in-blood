@@ -1,16 +1,16 @@
-"""Freefall in Blood for Windows and Linux."""
+"""Deskmarshal for Windows and Linux."""
 
 import sys
 
 if "--pretend-brain" in sys.argv:
-    from freefall_app.selftest import pretend_brain
+    from deskmarshal_app.selftest import pretend_brain
 
     pretend_brain(sys.argv[-1])
 elif "--pretend-vault" in sys.argv:
-    from freefall_app.selftest import pretend_vault
+    from deskmarshal_app.selftest import pretend_vault
 
     pretend_vault(*sys.argv[-2:])
 else:
-    from freefall_app.app import main
+    from deskmarshal_app.app import main
 
     main()

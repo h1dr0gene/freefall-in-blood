@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// `Freefall --self-test FOLDER` checks the real thing on this Mac, in a window of its own: typing,
+/// `Deskmarshal --self-test FOLDER` checks the real thing on this Mac, in a window of its own: typing,
 /// keys, clicks, screenshots, and a whole session with the pretend model (tools/fake_model.py, at
-/// FREEFALL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and exits with 1 when
+/// DESKMARSHAL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and exits with 1 when
 /// something failed. A check that macOS does not allow here is written as "not allowed".
 enum SelfTest {
     static var folder: URL? {
@@ -62,7 +62,7 @@ enum SelfTest {
         let scale = max(1, max(bounds.width, bounds.height) / Screen.longestSide)
         let click = CGPoint(x: 100.5 * scale, y: 200.5 * scale)
         let window = NSWindow(contentRect: NSRect(x: 20, y: bounds.height - click.y - 200, width: 520, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "Freefall self-test"
+        window.title = "Deskmarshal self-test"
         window.level = .floating
         let text = NSTextView(frame: NSRect(x: 0, y: 60, width: 520, height: 240))
         text.font = .systemFont(ofSize: 22)
@@ -114,15 +114,15 @@ enum SelfTest {
 
         guard Screen.isAllowed else { return note("not allowed: screenshots and the whole session") }
         do {
-            let shot = try await Screen.shoot(withFreefall: true)
+            let shot = try await Screen.shoot(withDeskmarshal: true)
             try shot.jpeg.write(to: folder.appendingPathComponent("screen.jpg"))
             check("a screenshot", shot.jpeg.count > 5000, "\(shot.jpeg.count) bytes")
         } catch { check("a screenshot", false, "\(error)") }
 
-        guard canPost, let model = ProcessInfo.processInfo.environment["FREEFALL_TEST_MODEL"] else { return }
+        guard canPost, let model = ProcessInfo.processInfo.environment["DESKMARSHAL_TEST_MODEL"] else { return }
         window.makeKeyAndOrderFront(nil)
         await pause(300)
-        runner.showsFreefall = true
+        runner.showsDeskmarshal = true
         runner.start(Runner.Task(text: "say hello", provider: "vllm:friendly", baseURL: model))
         var asked: [String] = []
         for _ in 0..<300 {
@@ -137,7 +137,7 @@ enum SelfTest {
         check("a session with the pretend model ends well", end.how == "done", "\(end.how ?? "") \(end.text ?? "")")
         check("the first click was asked", asked.first?.hasPrefix("click 100 200") == true, asked.joined(separator: ", "))
         check("what the model typed is in the window", text.string == "bonjour", text.string)
-        try? (try? await Screen.shoot(withFreefall: true))?.jpeg.write(to: folder.appendingPathComponent("after-session.jpg"))
+        try? (try? await Screen.shoot(withDeskmarshal: true))?.jpeg.write(to: folder.appendingPathComponent("after-session.jpg"))
         check("the session can be automated", end.can_save == true)
         runner.save(kind: "code", name: "Self test \(UUID().uuidString.prefix(8))")
         for _ in 0..<100 {

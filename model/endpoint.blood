@@ -1,6 +1,6 @@
 /// Where a model is and how to reach it: `openai:NAME`, `openrouter:NAME`, `ollama:NAME`,
 /// `lmstudio:NAME`, `vllm:NAME` or `openai-compatible:NAME`.
-namespace freefall.model
+namespace deskmarshal.model
 
 /// The two ways OpenAI's servers, and those that copy them, take a request.
 @derive(Copy, Eq)

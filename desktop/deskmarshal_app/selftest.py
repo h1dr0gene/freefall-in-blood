@@ -1,7 +1,7 @@
-"""`Freefall --self-test FOLDER` checks the real thing on this computer, in a window of its own:
+"""`Deskmarshal --self-test FOLDER` checks the real thing on this computer, in a window of its own:
 typing, keys, clicks, screenshots, the Esc key, and a whole session with the pretend model
-(tools/fake_model.py, at FREEFALL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and
-exits with 1 when something failed. The same as mac/Sources/FreefallApp/SelfTest.swift."""
+(tools/fake_model.py, at DESKMARSHAL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and
+exits with 1 when something failed. The same as mac/Sources/DeskmarshalApp/SelfTest.swift."""
 
 import io
 import json
@@ -340,7 +340,7 @@ class SelfTest:
         scale = max(1, max(wide, high) / picture.LONGEST_SIDE)
         click = (left + 100.5 * scale, top + 200.5 * scale)
         window = tk.Toplevel(app.root)
-        window.title("Freefall self-test")
+        window.title("Deskmarshal self-test")
         window.geometry(f"520x300+{int(click[0]) - 60}+{int(click[1]) - 60}")
         window.attributes("-topmost", True)
         presses = []
@@ -386,7 +386,7 @@ class SelfTest:
         self.check("a click presses the button", presses == [1], f"{problem}{len(presses)}")
         click_at(*click)
 
-        # Esc from the user stops, Esc from Freefall goes to the app.
+        # Esc from the user stops, Esc from Deskmarshal goes to the app.
         stopped = []
         watch = system.EscapeWatch(lambda: stopped.append(1))
         problem = post({"kind": "key_down", "key": "escape"}, {"kind": "key_up", "key": "escape"})
@@ -434,9 +434,9 @@ class SelfTest:
         app.runner._show("idle")
         click_at(*click)
 
-        model = os.environ.get("FREEFALL_TEST_MODEL")
+        model = os.environ.get("DESKMARSHAL_TEST_MODEL")
         if not model:
-            return self.note("no session: FREEFALL_TEST_MODEL is not set")
+            return self.note("no session: DESKMARSHAL_TEST_MODEL is not set")
         r = app.runner
         r.start(Task(text="say hello", provider="vllm:friendly", base_url=model))
         asked = []

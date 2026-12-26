@@ -9,7 +9,7 @@
 ///
 /// Anything the translation does not know is refused when the pattern is compiled, never guessed.
 /// A search that runs out of its budget fails, and the gate then denies.
-namespace freefall.gate
+namespace deskmarshal.gate
 
 const OTHER: u32 = 0x01
 const LETTER: u32 = 0x02
@@ -58,13 +58,13 @@ pub fn is_line_break(c: u32) -> bool {
 }
 
 pub fn is_invisible_mark(c: u32) -> bool {
-    c >= 0xAD && freefall.py.in_ranges(INVISIBLE_MARKS, c)
+    c >= 0xAD && deskmarshal.py.in_ranges(INVISIBLE_MARKS, c)
 }
 
 /// The symbol a character is matched as.
 pub fn symbol(c: u32) -> u32 {
     if c < 128 {
-        let own = (c >= 32 && c != 127) || freefall.py.is_space(c) || c == 3
+        let own = (c >= 32 && c != 127) || deskmarshal.py.is_space(c) || c == 3
         return if own { c } else { OTHER }
     }
     match c {
@@ -76,10 +76,10 @@ pub fn symbol(c: u32) -> u32 {
         0x399 | 0x3B9 | 0x1FBE => return IOTA,
         _ => {}
     }
-    if is_invisible_mark(c) { return if freefall.py.is_word(c) { MARK_LETTER } else { MARK } }
-    if freefall.py.is_space(c) { return BLANK }
-    if freefall.py.is_digit(c) { return DIGIT }
-    if freefall.py.is_word(c) { LETTER } else { OTHER }
+    if is_invisible_mark(c) { return if deskmarshal.py.is_word(c) { MARK_LETTER } else { MARK } }
+    if deskmarshal.py.is_space(c) { return BLANK }
+    if deskmarshal.py.is_digit(c) { return DIGIT }
+    if deskmarshal.py.is_word(c) { LETTER } else { OTHER }
 }
 
 /// A set of symbols.
@@ -203,7 +203,7 @@ fn class_escape(src: [u32], at: u64) -> (u32, u64) fails { BadPattern } {
         }
         _ => {}
     }
-    if freefall.py.is_ascii_alnum(c) { fail bad("an escape in a class that is not translated") }
+    if deskmarshal.py.is_ascii_alnum(c) { fail bad("an escape in a class that is not translated") }
     (c, 1)
 }
 
@@ -297,7 +297,7 @@ fn is_operator(c: u32) -> bool {
 /// One character that stands for itself.
 fn literal(c: u32, flags: Flags, mut out: str) fails { BadPattern } {
     if c >= 128 || symbol(c) == OTHER { fail bad("a character that is not translated") }
-    if flags.ignore_case && freefall.py.is_ascii_name(c) && c != '_' {
+    if flags.ignore_case && deskmarshal.py.is_ascii_name(c) && c != '_' {
         let s = Set.new()
         s.add(c, c)
         s.fold()
@@ -310,7 +310,7 @@ fn literal(c: u32, flags: Flags, mut out: str) fails { BadPattern } {
 
 /// The pattern for the engine.
 fn translate(pattern: str, flags: Flags) -> str fails { BadPattern } {
-    let src = freefall.py.chars(pattern)
+    let src = deskmarshal.py.chars(pattern)
     let out: str = ""
     let word = kind_set('w')
     let i: u64 = 0
@@ -335,7 +335,7 @@ fn translate(pattern: str, flags: Flags) -> str fails { BadPattern } {
                 'n' => literal(10, flags, mut out)?,
                 't' => literal(9, flags, mut out)?,
                 _ => {
-                    if freefall.py.is_ascii_alnum(n) { fail bad("an escape that is not translated") }
+                    if deskmarshal.py.is_ascii_alnum(n) { fail bad("an escape that is not translated") }
                     literal(n, flags, mut out)?
                 }
             }
@@ -353,7 +353,7 @@ fn translate(pattern: str, flags: Flags) -> str fails { BadPattern } {
             fail bad("a bare dot")
         } else {
             if c == '{' {
-                if i + 1 >= src.len() || !freefall.py.is_ascii_digit(src[i + 1]) { fail bad("a bare brace") }
+                if i + 1 >= src.len() || !deskmarshal.py.is_ascii_digit(src[i + 1]) { fail bad("a bare brace") }
                 counting = true
             }
             if c == '}' { counting = false }

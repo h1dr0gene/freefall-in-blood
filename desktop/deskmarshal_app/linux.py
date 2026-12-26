@@ -35,7 +35,7 @@ def _keysym(c: str) -> int:
     return n if 0x20 <= n <= 0x7E or 0xA0 <= n <= 0xFF else 0x01000000 + n
 
 
-# One watch at a time, shared with the device: Freefall's own Esc must reach the app.
+# One watch at a time, shared with the device: Deskmarshal's own Esc must reach the app.
 _watch = None
 
 
@@ -224,7 +224,7 @@ def click_through(window, on: bool) -> None:
 
 
 class EscapeWatch:
-    """Calls `pressed` when the user, not Freefall, presses Esc, whatever other keys are down."""
+    """Calls `pressed` when the user, not Deskmarshal, presses Esc, whatever other keys are down."""
 
     def __init__(self, pressed):
         global _watch
@@ -260,7 +260,7 @@ class EscapeWatch:
         with self.lock:
             if self.open:
                 self.d.sync()
-                self._drain()  # Freefall's own.
+                self._drain()  # Deskmarshal's own.
                 self.paused = False
 
     def pause(self) -> None:
@@ -276,7 +276,7 @@ class EscapeWatch:
 
 
 def why_not() -> str:
-    """Why Freefall cannot work here, or ""."""
+    """Why Deskmarshal cannot work here, or ""."""
     if os.environ.get("XDG_SESSION_TYPE") == "wayland":
         return t("This session uses Wayland, where an app may not move the mouse. Sign out, and choose a session with “Xorg” or “X11” at the sign-in screen (the gear).",
                  "Cette session utilise Wayland, où une app n'a pas le droit de bouger la souris. Ferme la session et choisis une session « Xorg » ou « X11 » à l'écran de connexion (la roue dentée).")

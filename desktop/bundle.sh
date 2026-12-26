@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build desktop/dist/Freefall: the window, with the Blood program beside it. On Windows, run it in
+# Build desktop/dist/Deskmarshal: the window, with the Blood program beside it. On Windows, run it in
 # Git Bash.
 #
 #   desktop/bundle.sh
@@ -12,22 +12,22 @@ exe=""
 bin="bin"
 if [ "${OS:-}" = Windows_NT ]; then exe=".exe" bin="Scripts"; fi
 
-(cd "$root" && blood pkg fetch && blood build --release -o "desktop/freefall-brain$exe")
+(cd "$root" && blood pkg fetch && blood build --release -o "desktop/deskmarshal-brain$exe")
 [ -d venv ] || "$(command -v python3 || command -v python)" -m venv venv
 "venv/$bin/python" -m pip install --quiet --disable-pip-version-check -r requirements.txt
 rm -rf dist build
-"venv/$bin/python" -m PyInstaller --noconfirm --log-level WARN --windowed --name Freefall --icon freefall.ico --add-data "freefall.png:." main.py
-mv "freefall-brain$exe" dist/Freefall/
-cp "$root/LICENSE" "$root/NOTICE" freefall.png dist/Freefall/
-cat > dist/Freefall/install.sh <<'END'
+"venv/$bin/python" -m PyInstaller --noconfirm --log-level WARN --windowed --name Deskmarshal --icon deskmarshal.ico --add-data "deskmarshal.png:." main.py
+mv "deskmarshal-brain$exe" dist/Deskmarshal/
+cp "$root/LICENSE" "$root/NOTICE" deskmarshal.png dist/Deskmarshal/
+cat > dist/Deskmarshal/install.sh <<'END'
 #!/bin/sh
-# Put Freefall in the applications menu of this user. Run it again after a move.
+# Put Deskmarshal in the applications menu of this user. Run it again after a move.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 menu="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$menu"
-printf '[Desktop Entry]\nType=Application\nName=Freefall\nComment=Freefall in Blood\nExec="%s/Freefall"\nIcon=%s/freefall.png\nTerminal=false\nCategories=Utility;\n' "$here" "$here" > "$menu/freefall-in-blood.desktop"
-echo "Freefall is in the applications menu."
+printf '[Desktop Entry]\nType=Application\nName=Deskmarshal\nComment=Deskmarshal\nExec="%s/Deskmarshal"\nIcon=%s/deskmarshal.png\nTerminal=false\nCategories=Utility;\n' "$here" "$here" > "$menu/deskmarshal.desktop"
+echo "Deskmarshal is in the applications menu."
 END
-if [ -n "$exe" ]; then rm dist/Freefall/install.sh; else chmod +x dist/Freefall/install.sh; fi
-echo "built desktop/dist/Freefall"
+if [ -n "$exe" ]; then rm dist/Deskmarshal/install.sh; else chmod +x dist/Deskmarshal/install.sh; fi
+echo "built desktop/dist/Deskmarshal"

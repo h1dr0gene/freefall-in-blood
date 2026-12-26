@@ -24,12 +24,12 @@ class App:
         self.system = system
         self.settings = settings or Settings()
         self.jobs: queue.Queue = queue.Queue()
-        self.root = tk.Tk(className="Freefall")
+        self.root = tk.Tk(className="Deskmarshal")
         self.root.withdraw()
-        self.root.title("Freefall in Blood")
+        self.root.title("Deskmarshal")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         style(self.root)
-        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "freefall.png"
+        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "deskmarshal.png"
         self.icon = tk.PhotoImage(master=self.root, file=str(icon))
         self.root.iconphoto(True, self.icon)
         dots = self.root.winfo_fpixels("1i") / 96

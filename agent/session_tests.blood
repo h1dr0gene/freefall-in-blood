@@ -1,4 +1,4 @@
-namespace freefall.agent
+namespace deskmarshal.agent
 
 fn outcomes(answers: Vec<Answer>) -> str {
     let out: str = ""

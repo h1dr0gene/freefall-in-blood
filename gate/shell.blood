@@ -1,7 +1,7 @@
 /// Undoing the ways a shell lets a command be disguised (quotes inside a word, `$'\x73udo'`,
 /// `${IFS}`, `^` and backticks on Windows), so that the deny rules see the command that would run.
 /// Only the check reads these forms: the text that gets typed is never changed.
-namespace freefall.gate
+namespace deskmarshal.gate
 
 /// Joins the readings of `normalize_for_deny`: a line break ends each command, and the `;` keeps a
 /// rule from spanning two of them.
@@ -10,10 +10,10 @@ const READINGS_SEP: str = "\n;\n"
 const NO_PAIR: u64 = 0xFFFF_FFFF
 
 /// `[\w./-]`.
-fn is_bare(c: u32) -> bool { c == '.' || c == '/' || c == '-' || freefall.py.is_word(c) }
+fn is_bare(c: u32) -> bool { c == '.' || c == '/' || c == '-' || deskmarshal.py.is_word(c) }
 
 /// `[A-Za-z0-9./-]`.
-fn is_plain(c: u32) -> bool { c == '.' || c == '/' || c == '-' || freefall.py.is_ascii_alnum(c) }
+fn is_plain(c: u32) -> bool { c == '.' || c == '/' || c == '-' || deskmarshal.py.is_ascii_alnum(c) }
 
 fn is_octal(c: u32) -> bool { c >= '0' && c <= '7' }
 
@@ -124,7 +124,7 @@ fn drop_backslashes(cs: [u32], alnum_only: bool) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity(cs.len())
     for i in 0..cs.len() {
         let next = at(cs, i + 1)
-        let escapes = if alnum_only { freefall.py.is_ascii_alnum(next) } else { is_plain(next) }
+        let escapes = if alnum_only { deskmarshal.py.is_ascii_alnum(next) } else { is_plain(next) }
         if cs[i] != '\\' || !escapes { out.push(cs[i]) }
     }
     out
@@ -140,7 +140,7 @@ enum Escape {
 
 fn run_of(cs: [u32], from: u64, to: u64, most: u64, octal: bool) -> u64 {
     let j = from
-    while j < to && j - from < most && (if octal { is_octal(cs[j]) } else { freefall.py.is_hex(cs[j]) }) { j += 1 }
+    while j < to && j - from < most && (if octal { is_octal(cs[j]) } else { deskmarshal.py.is_hex(cs[j]) }) { j += 1 }
     j
 }
 
@@ -246,7 +246,7 @@ fn ansi_c_end(cs: [u32], from: u64, to: u64) -> u64 {
     j
 }
 
-/// The first reading Freefall had: only `\xHH` and octal escapes, in a body of bare characters.
+/// The first reading Deskmarshal had: only `\xHH` and octal escapes, in a body of bare characters.
 /// Kept with the others so that the check never denies less than it once did.
 fn ansi_c_first_reading(cs: [u32]) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity(cs.len())
@@ -326,7 +326,7 @@ pub fn spells_in_escapes(cs: [u32]) -> bool {
             } else if c == 'x' || c == 'u' || c == 'U' || is_octal(c) {
                 let (e, next) = read_escape(cs, j, cs.len())
                 if e is .Code(code) {
-                    if freefall.py.is_ascii_alnum(code) { return true }
+                    if deskmarshal.py.is_ascii_alnum(code) { return true }
                 }
                 j = next
             } else {
@@ -376,7 +376,7 @@ fn drop_quoted_carets(cs: [u32]) -> Vec<u32> {
     for i in 0..cs.len() {
         if cs[i] == '^' && i > 0 && cs[i - 1] == '"' {
             let j = i - 1
-            while j > 0 && freefall.py.is_space(cs[j - 1]) { j -= 1 }
+            while j > 0 && deskmarshal.py.is_space(cs[j - 1]) { j -= 1 }
             if j >= 2 && (cs[j - 1] == 'c' || cs[j - 1] == 'C' || cs[j - 1] == 'k' || cs[j - 1] == 'K') && cs[j - 2] == '/' {
                 continue
             }
@@ -394,7 +394,7 @@ fn drop_escapes(cs: [u32], carets: bool) -> Vec<u32> {
         let c = cs[i]
         let n = at(cs, i + 1)
         let p = if i > 0 { cs[i - 1] } else { 0 }
-        let next = freefall.py.is_ascii_alnum(n) || n == '_' || n == '.' || n == '-'
+        let next = deskmarshal.py.is_ascii_alnum(n) || n == '_' || n == '.' || n == '-'
         let caret = carets && c == '^' && p != '"' && p != '\'' && p != '/'
         if !(next && (c == '`' || caret)) { out.push(c) }
     }
@@ -403,7 +403,7 @@ fn drop_escapes(cs: [u32], carets: bool) -> Vec<u32> {
 
 fn skip_spaces(cs: [u32], from: u64) -> u64 {
     let i = from
-    while i < cs.len() && freefall.py.is_space(cs[i]) { i += 1 }
+    while i < cs.len() && deskmarshal.py.is_space(cs[i]) { i += 1 }
     i
 }
 

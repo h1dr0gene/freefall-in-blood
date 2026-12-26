@@ -1,6 +1,6 @@
 /// Commands out of a reply that is still arriving: each line is parsed the moment it ends, so the
 /// first click can run before the model has finished writing.
-namespace freefall.lines
+namespace deskmarshal.lines
 
 /// How a model writes coordinates.
 @derive(Copy, Eq, Show)
@@ -64,7 +64,7 @@ pub fn LineParser.feed(mut p: LineParser, chunk: str) -> Vec<Parsed> {
 pub fn LineParser.flush(mut p: LineParser) -> Vec<Parsed> {
     let line = std.mem.take(mut p.buffer)
     let out: Vec<Parsed> = []
-    if !freefall.py.strip(line).is_empty() {
+    if !deskmarshal.py.strip(line).is_empty() {
         if p.read_line(line) is .Some(r) { out.push(r.clone()) }
     }
     if p.thinking {
@@ -79,7 +79,7 @@ pub fn LineParser.flush(mut p: LineParser) -> Vec<Parsed> {
 /// What is left of the line once its thinking is dropped, or `.None` when the block goes on.
 fn LineParser.after_thinking(mut p: LineParser, line: str) -> Option<str> {
     let rest = line.clone()
-    while p.thinking || freefall.py.strip(rest).starts_with(THINK_OPEN) {
+    while p.thinking || deskmarshal.py.strip(rest).starts_with(THINK_OPEN) {
         let end = rest.find(THINK_CLOSE) catch {
             NotFound { .. } => {
                 p.thinking = true
@@ -102,15 +102,15 @@ fn is_fence_tag(s: str) -> bool {
 
 fn LineParser.read_line(mut p: LineParser, whole: str) -> Option<Parsed> {
     let .Some(line) = p.after_thinking(whole) else { return .None }
-    let stripped = freefall.py.strip(line)
+    let stripped = deskmarshal.py.strip(line)
     let body = line.clone()
     if stripped.starts_with("```") {
         p.in_fence = !p.in_fence
         let from: u64 = 0
         while from < stripped.len() && stripped.byte(from) == '`' { from += 1 }
-        body = freefall.py.strip(stripped[from..])
+        body = deskmarshal.py.strip(stripped[from..])
         // A language name after the marks is not a command; "```click 1 2" is one.
-        if body.is_empty() || (is_fence_tag(body) && !is_verb(freefall.py.lower(body))) { return .None }
+        if body.is_empty() || (is_fence_tag(body) && !is_verb(deskmarshal.py.lower(body))) { return .None }
     }
     let parsed = p.parse(body)
     if parsed.is_none() {

@@ -83,7 +83,7 @@ class TaskTab(ttk.Frame):
 
     def _form(self) -> None:
         b, settings = self.body, self.app.settings
-        ttk.Label(b, text=t("What should Freefall do?", "Que doit faire Freefall ?"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(b, text=t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?"), style="Title.TLabel").pack(anchor="w")
         self.entry = text_box(b, 6)
         self.entry.insert("1.0", self.text)
         self.entry.pack(fill="x", pady=(12, 12))
@@ -131,7 +131,7 @@ class TaskTab(ttk.Frame):
     def _ended(self) -> None:
         m, b = self.runner.message, self.body
         titles = {
-            "done": t("Done", "Terminé"), "waits": t("Freefall needs your answer", "Freefall attend ta réponse"),
+            "done": t("Done", "Terminé"), "waits": t("Deskmarshal needs your answer", "Deskmarshal attend ta réponse"),
             "turns": t("Stopped: too many turns", "Arrêté : trop d'étapes"), "stopped": t("Stopped", "Arrêté"),
         }
         ttk.Label(b, text=titles.get(m["how"], t("It did not work", "Ça n'a pas marché")), style="Title.TLabel").pack(anchor="w")
@@ -200,7 +200,7 @@ def open_folder(path: str) -> None:
     try:
         subprocess.Popen(["xdg-open", path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
-        messagebox.showinfo("Freefall", path)
+        messagebox.showinfo("Deskmarshal", path)
 
 
 class AutomationsTab(ttk.Frame):
@@ -218,7 +218,7 @@ class AutomationsTab(ttk.Frame):
         for old in self.list.winfo_children():
             old.destroy()
         if not items:
-            wrapping(self.list, t("At the end of a task, Freefall offers to automate it. What you keep comes here.", "À la fin d'une tâche, Freefall propose de l'automatiser. Ce que tu gardes arrive ici."), "Soft.TLabel").pack(fill="x")
+            wrapping(self.list, t("At the end of a task, Deskmarshal offers to automate it. What you keep comes here.", "À la fin d'une tâche, Deskmarshal propose de l'automatiser. Ce que tu gardes arrive ici."), "Soft.TLabel").pack(fill="x")
         canvas = tk.Canvas(self.list, bg=BACK, highlightthickness=0)
         rows = ttk.Frame(canvas)
         bar = ttk.Scrollbar(self.list, orient="vertical", command=canvas.yview)
@@ -248,7 +248,7 @@ class AutomationsTab(ttk.Frame):
             self.app.launch(Task(automation=a["slug"], allow_routine=alone, **self.app.settings.model()))
 
     def delete(self, a: dict) -> None:
-        if messagebox.askokcancel(a["name"], t("Move this automation to the folder “trash” of .freefall-in-blood?", "Mettre cette automatisation dans le dossier « trash » de .freefall-in-blood ?")):
+        if messagebox.askokcancel(a["name"], t("Move this automation to the folder “trash” of .deskmarshal?", "Mettre cette automatisation dans le dossier « trash » de .deskmarshal ?")):
             trash = Path(a["folder"]).parent.parent / "trash"
             trash.mkdir(mode=0o700, exist_ok=True)
             n = 1
@@ -305,7 +305,7 @@ class SettingsTab(ttk.Frame):
 
 
 class Panel(tk.Toplevel):
-    """Top right, above everything. It never takes the keyboard from the app that Freefall works in."""
+    """Top right, above everything. It never takes the keyboard from the app that Deskmarshal works in."""
 
     WIDE = 360
 

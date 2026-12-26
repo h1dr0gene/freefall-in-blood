@@ -1,5 +1,5 @@
 /// Every plan, place and key code in Freefall's own fixture, against what its Python brain answered.
-namespace freefall.act
+namespace deskmarshal.act
 
 fn fixture() -> std.json.Value needs { std.sys.Fs } {
     let packed = std.sys.Fs.read("fixtures/lines_cases.json.gz") catch { _ => [] }
@@ -37,13 +37,13 @@ fn read_texts(v: std.json.Value) -> Vec<str> {
     out
 }
 
-fn read_args(v: std.json.Value) -> freefall.lines.Args {
-    let out = freefall.lines.Args.new()
+fn read_args(v: std.json.Value) -> deskmarshal.lines.Args {
+    let out = deskmarshal.lines.Args.new()
     match v {
         .Object { keys, values } => {
             for i in 0..keys.len() {
                 let x = values.get(i).clone()
-                let arg: freefall.lines.Arg = if x.as_i64() is .Some(n) {
+                let arg: deskmarshal.lines.Arg = if x.as_i64() is .Some(n) {
                     .Int(n)
                 } else if x.as_str() is .Some(t) {
                     .Text(t)
@@ -219,7 +219,7 @@ test "every key code matches Python" {
             .Object { keys, values } => {
                 for i in 0..keys.len() {
                     let want = values.get(i).as_u64() ?? 999
-                    let got = if freefall.lines.key_code(keys.get(i)) is .Some(n) { n.to_u64() } else { 998 }
+                    let got = if deskmarshal.lines.key_code(keys.get(i)) is .Some(n) { n.to_u64() } else { 998 }
                     if got != want { wrong += 1 }
                 }
             }
@@ -243,7 +243,7 @@ test "typed text is cut between glyphs" {
             let joined: str = ""
             let whole: u64 = 0
             for c in type_chunks(text, TYPE_CHUNK) {
-                assert units(freefall.py.chars(c)) <= TYPE_CHUNK
+                assert units(deskmarshal.py.chars(c)) <= TYPE_CHUNK
                 if std.text.contains(c, g) { whole += 1 }
                 joined.push(c)
             }
@@ -255,7 +255,7 @@ test "typed text is cut between glyphs" {
     for _ in 0..40 { long.push("\u{301}") }
     let joined: str = ""
     for c in type_chunks(long, TYPE_CHUNK) {
-        assert units(freefall.py.chars(c)) <= TYPE_CHUNK
+        assert units(deskmarshal.py.chars(c)) <= TYPE_CHUNK
         joined.push(c)
     }
     assert joined == long

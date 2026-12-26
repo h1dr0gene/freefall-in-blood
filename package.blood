@@ -1,7 +1,7 @@
 Package {
-    name: "freefall"
+    name: "deskmarshal"
     version: "0.1.0"
-    entry: "freefall.main"
+    entry: "deskmarshal.main"
     toolchain: "0.0.23"
     deps: [
         Dep { name: "regex", source: .Blood }

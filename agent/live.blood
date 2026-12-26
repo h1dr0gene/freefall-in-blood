@@ -4,7 +4,7 @@
 /// It stops hearing the model as soon as something is not as the model expects. Later lines of the
 /// same reply were written for a screen that no longer exists: after a refused `type`, the `press
 /// return` that follows would send something else. The model then gets a fresh screenshot.
-namespace freefall.agent
+namespace deskmarshal.agent
 
 /// One line to carry out, or to show when it was refused.
 pub struct Step {
@@ -12,8 +12,8 @@ pub struct Step {
     pub verb: str,
     /// What the line says, for `say` and `done`.
     pub text: str,
-    pub events: Vec<freefall.act.Event>,
-    /// Freefall's own: the model did not write this line, and it must not be recorded.
+    pub events: Vec<deskmarshal.act.Event>,
+    /// Deskmarshal's own: the model did not write this line, and it must not be recorded.
     pub own: bool = false,
 }
 
@@ -30,26 +30,26 @@ pub enum Reply {
 
 pub struct Live {
     pub session: Session,
-    mapping: freefall.act.Mapping,
-    held: freefall.act.Held,
+    mapping: deskmarshal.act.Mapping,
+    held: deskmarshal.act.Held,
     /// The rest of this reply is ignored.
     over: bool,
 }
 
 /// `m` is the first screenshot's.
-pub fn Live.new(task: str, max_turns: u64, platform: freefall.gate.Platform, space: freefall.lines.Space, m: freefall.act.Mapping) -> Live
-    fails { freefall.gate.BadPattern, freefall.lines.NoFrameSize }
+pub fn Live.new(task: str, max_turns: u64, platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, m: deskmarshal.act.Mapping) -> Live
+    fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize }
 {
     Live {
         session: Session.new(task, max_turns, platform, space, m.shot_w, m.shot_h)?,
         mapping: m,
-        held: freefall.act.Held.new(),
+        held: deskmarshal.act.Held.new(),
         over: false,
     }
 }
 
 /// A new screenshot, before a turn.
-pub fn Live.look(mut l: Live, m: freefall.act.Mapping) fails { freefall.lines.NoFrameSize } {
+pub fn Live.look(mut l: Live, m: deskmarshal.act.Mapping) fails { deskmarshal.lines.NoFrameSize } {
     l.mapping = m
     l.session.width = m.shot_w
     l.session.height = m.shot_h
@@ -58,7 +58,7 @@ pub fn Live.look(mut l: Live, m: freefall.act.Mapping) fails { freefall.lines.No
 
 /// What the model reads this turn.
 pub fn Live.context(l: Live) -> str {
-    freefall.model.build_context(l.session.progress, l.session.width, l.session.height, l.session.space, false)
+    deskmarshal.model.build_context(l.session.progress, l.session.width, l.session.height, l.session.space, false)
 }
 
 /// Whether more of the reply is wanted.
@@ -72,7 +72,7 @@ pub fn Live.hear(mut l: Live, chunk: str, perform: |Step| -> Reply) {
 
 /// Carry out one line of a script. Returns why it did not run, or "". A script has no eyes, so it
 /// must stop at the first line that does not run.
-pub fn Live.play(mut l: Live, line: str, perform: |Step| -> Reply) -> str fails { freefall.lines.NoFrameSize } {
+pub fn Live.play(mut l: Live, line: str, perform: |Step| -> Reply) -> str fails { deskmarshal.lines.NoFrameSize } {
     // The limit on strokes is for one reply of a model.
     let m = l.mapping
     if l.held.mouse() is .None { l.look(m)? }
@@ -83,12 +83,12 @@ pub fn Live.play(mut l: Live, line: str, perform: |Step| -> Reply) -> str fails 
     l.over = false
     if ran { return "" }
     if l.session.progress.feedback.len() > 0 { return l.session.progress.feedback[0].clone() }
-    if l.session.end is .Some(.Stopped) { "stopped" } else { "this is not a command: ${freefall.py.repr(line)}" }
+    if l.session.end is .Some(.Stopped) { "stopped" } else { "this is not a command: ${deskmarshal.py.repr(line)}" }
 }
 
 /// The reply is over. Whatever is still held is let go: the model may take a minute to answer, and
 /// the user must not be left with a key or a mouse button down.
-pub fn Live.end_turn(mut l: Live, cut: bool, perform: |Step| -> Reply) fails { freefall.lines.NoFrameSize } {
+pub fn Live.end_turn(mut l: Live, cut: bool, perform: |Step| -> Reply) fails { deskmarshal.lines.NoFrameSize } {
     if cut || !l.listening() { l.session.parser.buffer = "" }
     let rest = l.session.parser.flush()
     l.take(move rest, perform)
@@ -100,7 +100,7 @@ pub fn Live.end_turn(mut l: Live, cut: bool, perform: |Step| -> Reply) fails { f
 
 /// Release every key and the mouse button. Returns whether there was one.
 fn Live.let_go(mut l: Live, own: bool, perform: |Step| -> Reply) -> bool {
-    let events = freefall.act.release_all(mut l.held) catch { _ => [] }
+    let events = deskmarshal.act.release_all(mut l.held) catch { _ => [] }
     l.forget_keys()
     if events.len() == 0 { return false }
     l.show(Answer { outcome: "run", line: "release all", reason: "" }, "release", move events, own, perform)
@@ -108,12 +108,12 @@ fn Live.let_go(mut l: Live, own: bool, perform: |Step| -> Reply) -> bool {
 }
 
 /// A step whose outcome does not matter, except a stop.
-fn Live.show(mut l: Live, move answer: Answer, verb: str, move events: Vec<freefall.act.Event>, own: bool, perform: |Step| -> Reply) {
+fn Live.show(mut l: Live, move answer: Answer, verb: str, move events: Vec<deskmarshal.act.Event>, own: bool, perform: |Step| -> Reply) {
     if perform(Step { answer: move answer, verb: verb.clone(), text: "", events: move events, own }) is .Stop { l.session.end = .Some(.Stopped) }
 }
 
 fn Live.forget_keys(mut l: Live) {
-    l.held = freefall.act.Held.new()
+    l.held = deskmarshal.act.Held.new()
     l.session.gate.held = []
     l.session.progress.held = "none"
 }
@@ -126,14 +126,14 @@ fn Live.cut_short(mut l: Live, why: str) {
     l.tell("$why; the lines after it did not run")
 }
 
-fn Live.take(mut l: Live, move parsed: Vec<freefall.lines.Parsed>, perform: |Step| -> Reply) {
+fn Live.take(mut l: Live, move parsed: Vec<deskmarshal.lines.Parsed>, perform: |Step| -> Reply) {
     for p in parsed {
         if !l.listening() { return }
         let a = verdict_on(l.session.gate, p)
         match p {
             .Rejected(r) => {
                 l.session.acted = true
-                l.cut_short("rejected ${freefall.py.repr(r.raw)}: ${r.reason}")
+                l.cut_short("rejected ${deskmarshal.py.repr(r.raw)}: ${r.reason}")
                 l.show(move a, "", [], false, perform)
             }
             .Command(c) => l.carry_out(c, move a, perform),
@@ -141,7 +141,7 @@ fn Live.take(mut l: Live, move parsed: Vec<freefall.lines.Parsed>, perform: |Ste
     }
 }
 
-/// Whether a command is for a part of Freefall that does not exist here yet.
+/// Whether a command is for a part of Deskmarshal that does not exist here yet.
 fn is_missing(verb: str) -> bool {
     match verb {
         "move" | "click" | "double" | "drag" | "scroll" | "type" | "press" | "hold" | "release" | "wait" | "say" | "note" | "done" => false,
@@ -149,7 +149,7 @@ fn is_missing(verb: str) -> bool {
     }
 }
 
-fn Live.carry_out(mut l: Live, c: freefall.lines.Command, move a: Answer, perform: |Step| -> Reply) {
+fn Live.carry_out(mut l: Live, c: deskmarshal.lines.Command, move a: Answer, perform: |Step| -> Reply) {
     let said = c.as_written()
     if c.verb != "say" && c.verb != "note" { l.session.acted = true }
     if a.outcome != "refuse" && is_missing(c.verb) {
@@ -179,16 +179,16 @@ fn Live.carry_out(mut l: Live, c: freefall.lines.Command, move a: Answer, perfor
         let _ = l.let_go(true, perform)
         if !l.listening() { return }
     }
-    let events: Vec<freefall.act.Event> = []
+    let events: Vec<deskmarshal.act.Event> = []
     try {
         for k in again {
-            let key = freefall.lines.Args.new()
+            let key = deskmarshal.lines.Args.new()
             key.set_text("key", k)
-            events.append_move(freefall.act.plan("hold", key, .None, mut l.held)?)
+            events.append_move(deskmarshal.act.plan("hold", key, .None, mut l.held)?)
         }
-        events.append_move(freefall.act.plan(c.verb, c.args, .Some(l.mapping), mut l.held)?)
+        events.append_move(deskmarshal.act.plan(c.verb, c.args, .Some(l.mapping), mut l.held)?)
     } catch {
-        freefall.act.CannotPlan { .. } => {
+        deskmarshal.act.CannotPlan { .. } => {
             l.cut_short("$said cannot run")
             return
         }
@@ -214,7 +214,7 @@ fn Live.carry_out(mut l: Live, c: freefall.lines.Command, move a: Answer, perfor
 }
 
 /// Remember a line that ran, and the keys that were pressed `again` for it.
-fn Live.ran(mut l: Live, c: freefall.lines.Command, again: [str]) {
+fn Live.ran(mut l: Live, c: deskmarshal.lines.Command, again: [str]) {
     match c.verb {
         "done" => l.session.end = .Some(.Done),
         "say" => l.session.spoke = true,
@@ -222,7 +222,7 @@ fn Live.ran(mut l: Live, c: freefall.lines.Command, again: [str]) {
         _ => {}
     }
     for k in again { l.session.gate.held.push(k.clone()) }
-    l.session.gate.note_ran(freefall.gate.Line.of(c))
+    l.session.gate.note_ran(deskmarshal.gate.Line.of(c))
     l.session.progress.held = held_text(l.session.gate.held)
     l.session.progress.confirmed.push(c.as_written())
 }

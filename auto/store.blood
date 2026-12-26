@@ -1,6 +1,6 @@
-/// The user's automations: one folder each in `~/.freefall-in-blood/automations`, with an
+/// The user's automations: one folder each in `~/.deskmarshal/automations`, with an
 /// `automation.json`, and a `SKILL.md` for an agent or a `main.blood` to run.
-namespace freefall.auto
+namespace deskmarshal.auto
 
 @derive(Copy, Eq)
 pub enum Kind {
@@ -38,13 +38,13 @@ pub struct NoAutomation { pub why: str }
 pub fn root() -> str needs { std.sys.Env } fails { NoAutomation } {
     let home = std.sys.home_dir() ?? ""
     if home.is_empty() { fail NoAutomation { why: "there is no home folder" } }
-    "$home/.freefall-in-blood/automations"
+    "$home/.deskmarshal/automations"
 }
 
 /// A folder name from a name that a person typed.
 pub fn slug_of(name: str) -> str {
     let out: str = ""
-    for c in freefall.py.chars(freefall.py.lower(name)) {
+    for c in deskmarshal.py.chars(deskmarshal.py.lower(name)) {
         let plain = match c {
             0xE0 | 0xE1 | 0xE2 | 0xE4 => 'a',
             0xE8 | 0xE9 | 0xEA | 0xEB => 'e',
@@ -54,13 +54,13 @@ pub fn slug_of(name: str) -> str {
             0xE7 => 'c',
             _ => c,
         }
-        if freefall.py.is_ascii_alnum(plain) {
-            out.push(freefall.py.text([plain]))
+        if deskmarshal.py.is_ascii_alnum(plain) {
+            out.push(deskmarshal.py.text([plain]))
         } else if !out.is_empty() && !std.text.ends_with(out, "-") {
             out.push("-")
         }
     }
-    out = freefall.py.prefix(out, 48)
+    out = deskmarshal.py.prefix(out, 48)
     while std.text.ends_with(out, "-") { out = out[0..out.len() - 1].clone() }
     if out.is_empty() { "automation" } else { out }
 }
@@ -68,8 +68,8 @@ pub fn slug_of(name: str) -> str {
 /// Whether this can be the name of an automation's folder, so that no other file is ever read.
 fn is_slug(s: str) -> bool {
     if s.is_empty() || s.len() > 60 { return false }
-    for c in freefall.py.chars(s) {
-        if !freefall.py.is_ascii_alnum(c) && c != '-' { return false }
+    for c in deskmarshal.py.chars(s) {
+        if !deskmarshal.py.is_ascii_alnum(c) && c != '-' { return false }
     }
     true
 }
@@ -121,7 +121,7 @@ fn text_of(v: std.json.Value, key: str) -> str {
 
 /// The automation in the folder `slug`.
 pub fn load(slug: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
-    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${freefall.py.repr(slug)}" } }
+    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${deskmarshal.py.repr(slug)}" } }
     let folder = "${root()?}/$slug"
     let text = std.sys.Fs.read_text("$folder/automation.json") catch { _ => fail NoAutomation { why: "there is no automation called \"$slug\"" } }
     let v = std.json.decode<std.json.Value>(text) catch { _ => .Null }
@@ -204,14 +204,14 @@ fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } 
     cmd
 }
 
-/// The lines that a script prints. One that the user rewrote is compiled and run, without Freefall's
+/// The lines that a script prints. One that the user rewrote is compiled and run, without Deskmarshal's
 /// environment, which may hold a key.
 pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
     if printed_by(a.body()?) is .Some(lines) { return read_output(lines)? }
     let .Some(blood) = find_blood() else {
         fail NoAutomation { why: "the code of this automation was changed, so it must be compiled, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
     }
-    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Freefall cannot shut such a program away on Windows yet: only its steps can be edited" } }
+    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Deskmarshal cannot shut such a program away on Windows yet: only its steps can be edited" } }
     // The compiler wants a package.
     let folder = "${a.folder}/build"
     make_folder(folder)?
@@ -225,7 +225,7 @@ pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.
     std.sys.timeout(mut build, 60_000_000_000)
     build.env = .Some(["HOME=${std.sys.home_dir() ?? ""}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
     let _ = std.sys.Process.run(build) catch {
-        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
         _ => fail NotPlayable { why: "the script did not compile, or took more than a minute" },
     }
     let cmd = shut_away(program)?
@@ -233,7 +233,7 @@ pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.
     std.sys.timeout(mut cmd, 60_000_000_000)
     cmd.env = .Some(["PATH=/usr/bin:/bin"])
     let done = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
         _ => fail NotPlayable { why: "the script did not run, or took more than a minute" },
     }
     read_output(done.stdout)?

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A pretend app, to try `freefall session` in a terminal without moving the real mouse.
+"""A pretend app, to try `deskmarshal session` in a terminal without moving the real mouse.
 
-    python3 tools/fake_app.py ./freefall --image screenshot.png --provider vllm:test --text "say hello"
+    python3 tools/fake_app.py ./deskmarshal --image screenshot.png --provider vllm:test --text "say hello"
 
 It prints every step. `--answer no` declines what needs the user, and `--answer ask` asks you.
 """
@@ -15,7 +15,7 @@ import subprocess
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("freefall")
+    p.add_argument("deskmarshal")
     p.add_argument("--image", required=True)
     p.add_argument("--provider", default="vllm:test")
     p.add_argument("--base-url", default="")
@@ -29,7 +29,7 @@ def main() -> None:
     picture = open(a.image, "rb").read()
     # A PNG says its size at bytes 16 to 24. Pretend that the display has two pixels per point.
     width, height = struct.unpack(">II", picture[16:24]) if picture[:4] == b"\x89PNG" else (1440, 900)
-    brain = subprocess.Popen([a.freefall, "session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    brain = subprocess.Popen([a.deskmarshal, "session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def send(**message) -> None:
         if message["type"] == "did":

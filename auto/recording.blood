@@ -1,5 +1,5 @@
 /// What ran in a session, to do it again later.
-namespace freefall.auto
+namespace deskmarshal.auto
 
 pub struct Past {
     pub verb: str,
@@ -12,18 +12,18 @@ pub struct Recording {
     pub task: str,
     pub steps: Vec<Past>,
     /// The screenshots' size in pixels, and the display's in points.
-    pub screen: freefall.act.Mapping,
+    pub screen: deskmarshal.act.Mapping,
     /// Whether every screenshot had that size.
     pub one_screen: bool,
     last_ns: u64,
 }
 
-pub fn Recording.new(task: str, screen: freefall.act.Mapping, now_ns: u64) -> Recording {
+pub fn Recording.new(task: str, screen: deskmarshal.act.Mapping, now_ns: u64) -> Recording {
     Recording { task: task.clone(), steps: [], screen, one_screen: true, last_ns: now_ns }
 }
 
 /// A new screenshot.
-pub fn Recording.see(mut r: Recording, m: freefall.act.Mapping) {
+pub fn Recording.see(mut r: Recording, m: deskmarshal.act.Mapping) {
     let s = r.screen
     if m.shot_w != s.shot_w || m.shot_h != s.shot_h || m.width_pt != s.width_pt || m.height_pt != s.height_pt { r.one_screen = false }
 }

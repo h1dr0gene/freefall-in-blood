@@ -32,8 +32,8 @@ enum Provider: String, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .chatgpt:
-            return t("Uses the Codex app or command line that you installed, with your ChatGPT sign-in. Freefall never sees your password. Leave the model empty to let Codex choose. If it says you are not signed in, run: codex login",
-                     "Utilise l'app ou la commande Codex que tu as installée, avec ta connexion ChatGPT. Freefall ne voit jamais ton mot de passe. Laisse le modèle vide pour laisser Codex choisir. S'il dit que tu n'es pas connecté, lance : codex login")
+            return t("Uses the Codex app or command line that you installed, with your ChatGPT sign-in. Deskmarshal never sees your password. Leave the model empty to let Codex choose. If it says you are not signed in, run: codex login",
+                     "Utilise l'app ou la commande Codex que tu as installée, avec ta connexion ChatGPT. Deskmarshal ne voit jamais ton mot de passe. Laisse le modèle vide pour laisser Codex choisir. S'il dit que tu n'es pas connecté, lance : codex login")
         case .openai, .openrouter:
             return t("Screenshots are sent to this service. The secure connection uses Blood's own code, which its authors call unaudited: use a key with a low spending limit.",
                      "Les captures d'écran sont envoyées à ce service. La connexion sécurisée utilise le code de Blood, que ses auteurs disent non audité : prends une clé avec une petite limite de dépense.")
@@ -46,7 +46,7 @@ enum Provider: String, CaseIterable, Identifiable {
 /// Keys, in the user's keychain.
 enum Keychain {
     private static func query(_ name: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.github.h1dr0gene.freefall-in-blood", kSecAttrAccount as String: name]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.github.h1dr0gene.deskmarshal", kSecAttrAccount as String: name]
     }
 
     static func read(_ name: String) -> String {

@@ -1,5 +1,5 @@
 /// What is sent to a model's server, and what its events mean. Nothing here uses the network.
-namespace freefall.model
+namespace deskmarshal.model
 
 /// A question to the model.
 pub struct Request {
@@ -86,8 +86,8 @@ fn Endpoint.chat_body(e: Endpoint, r: Request) -> std.json.Value {
 
 /// Moonshot's Kimi models refuse any temperature but 1.
 fn wants_unit_temperature(model: str) -> bool {
-    let name = freefall.py.lower(model)
-    for part in std.text.split(freefall.py.lower(model), "/") { name = part.clone() }
+    let name = deskmarshal.py.lower(model)
+    for part in std.text.split(deskmarshal.py.lower(model), "/") { name = part.clone() }
     std.text.starts_with(name, "kimi-")
 }
 
@@ -122,7 +122,7 @@ pub fn error_text(v: std.json.Value) -> str {
 
 /// Read one event.
 pub fn Api.event(a: Api, data: str) -> Event {
-    if freefall.py.strip(data) == "[DONE]" { return .End }
+    if deskmarshal.py.strip(data) == "[DONE]" { return .End }
     let v = std.json.decode<std.json.Value>(data) catch { _ => return .Failed("the server sent a reply that is not valid JSON") }
     match a {
         .Chat => chat_event(v),
@@ -160,10 +160,10 @@ pub fn Endpoint.safe_message(e: Endpoint, message: str) -> str {
     let clean = message.clone()
     if e.key is .Some(k) { if !k.is_empty() { clean = std.text.replace(clean, k, MARK) } }
     let out: str = ""
-    for word in std.text.split(freefall.py.squash(clean), " ") {
+    for word in std.text.split(deskmarshal.py.squash(clean), " ") {
         if !out.is_empty() { out.push(" ") }
         out.push(if std.text.contains(word, "sk-") { MARK } else { word })
     }
-    let kept = freefall.py.prefix(out, 200)
-    if freefall.py.is_printable(kept) { kept } else { freefall.py.repr(kept) }
+    let kept = deskmarshal.py.prefix(out, 200)
+    if deskmarshal.py.is_printable(kept) { kept } else { deskmarshal.py.repr(kept) }
 }

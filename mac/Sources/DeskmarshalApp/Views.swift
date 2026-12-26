@@ -64,7 +64,7 @@ struct Permissions: View {
                             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                             open("Privacy_Accessibility")
                         }
-                        Text(t("After allowing the screen, quit Freefall and open it again.", "Après avoir autorisé l'écran, quitte Freefall et rouvre-le."))
+                        Text(t("After allowing the screen, quit Deskmarshal and open it again.", "Après avoir autorisé l'écran, quitte Deskmarshal et rouvre-le."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(6).frame(maxWidth: .infinity, alignment: .leading)
@@ -110,7 +110,7 @@ struct TaskView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(t("What should Freefall do?", "Que doit faire Freefall ?")).font(.title2.bold())
+            Text(t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?")).font(.title2.bold())
             TextEditor(text: $text).font(.body).frame(height: 110).padding(4)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             Toggle(t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), isOn: $askEach)
@@ -162,7 +162,7 @@ struct ResultView: View {
     private func title(_ m: BrainMessage) -> String {
         switch m.how {
         case "done": return t("Done", "Terminé")
-        case "waits": return t("Freefall needs your answer", "Freefall attend ta réponse")
+        case "waits": return t("Deskmarshal needs your answer", "Deskmarshal attend ta réponse")
         case "turns": return t("Stopped: too many turns", "Arrêté : trop d'étapes")
         case "stopped": return t("Stopped", "Arrêté")
         default: return t("It did not work", "Ça n'a pas marché")
@@ -236,8 +236,8 @@ struct AutomationsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("Automations", "Automatisations")).font(.title2.bold())
             if items.isEmpty {
-                Text(t("At the end of a task, Freefall offers to automate it. What you keep comes here.",
-                       "À la fin d'une tâche, Freefall propose de l'automatiser. Ce que tu gardes arrive ici.")).foregroundStyle(.secondary)
+                Text(t("At the end of a task, Deskmarshal offers to automate it. What you keep comes here.",
+                       "À la fin d'une tâche, Deskmarshal propose de l'automatiser. Ce que tu gardes arrive ici.")).foregroundStyle(.secondary)
             }
             List(items) { a in
                 HStack {

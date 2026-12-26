@@ -1,5 +1,5 @@
 /// What a command carries: its arguments by name, in the order the parser set them.
-namespace freefall.lines
+namespace deskmarshal.lines
 
 @derive(Copy, Eq, Show)
 pub struct Point {

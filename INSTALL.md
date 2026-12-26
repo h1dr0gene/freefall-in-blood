@@ -1,33 +1,33 @@
-# Installer Freefall / Install Freefall
+# Installer Deskmarshal / Install Deskmarshal
 
 Les fichiers sont dans la [version de test](https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview).
 Les trois apps y sont refaites ensemble quand un changement passe tous les tests. (English below.)
 
 ## Mac (Apple Silicon, macOS 15 ou plus)
 
-1. Télécharge `Freefall-Mac.zip`, ouvre-le, et glisse **Freefall** dans Applications.
-2. Ouvre Freefall. macOS refuse, car l'app n'est pas signée par Apple : clique sur Terminé.
+1. Télécharge `Deskmarshal-Mac.zip`, ouvre-le, et glisse **Deskmarshal** dans Applications.
+2. Ouvre Deskmarshal. macOS refuse, car l'app n'est pas signée par Apple : clique sur Terminé.
 3. Ouvre Réglages Système > Confidentialité et sécurité, descends, et clique sur **Ouvrir quand même**.
-4. Freefall demande deux droits : voir l'écran, et utiliser la souris et le clavier. Autorise les deux,
-   puis quitte Freefall et rouvre-le.
+4. Deskmarshal demande deux droits : voir l'écran, et utiliser la souris et le clavier. Autorise les deux,
+   puis quitte Deskmarshal et rouvre-le.
 
 macOS redemande ces droits à chaque nouvelle version.
 
 ## Windows 10 ou 11
 
-1. Télécharge `Freefall-Windows.zip`, puis clic droit > Extraire tout.
-2. Ouvre `Freefall.exe`. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
+1. Télécharge `Deskmarshal-Windows.zip`, puis clic droit > Extraire tout.
+2. Ouvre `Deskmarshal.exe`. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
    Informations complémentaires, puis Exécuter quand même.
 
-Freefall ne peut pas cliquer dans une fenêtre lancée en administrateur.
+Deskmarshal ne peut pas cliquer dans une fenêtre lancée en administrateur.
 
 ## Linux (Ubuntu 24.04, Debian 13 ou plus récent, processeur Intel ou AMD)
 
 ```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Freefall-Linux.tar.gz
-tar xzf Freefall-Linux.tar.gz
-Freefall/install.sh   # le met dans le menu des applications
-Freefall/Freefall
+curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Deskmarshal-Linux.tar.gz
+tar xzf Deskmarshal-Linux.tar.gz
+Deskmarshal/install.sh   # le met dans le menu des applications
+Deskmarshal/Deskmarshal
 ```
 
 Il faut une session **X11** : avec Wayland, une app n'a pas le droit de bouger la souris. Sur Ubuntu
@@ -51,11 +51,11 @@ Commence par une petite tâche, et laisse cochée la case « Me demander avant c
 
 ## English
 
-- **Mac** (Apple Silicon, macOS 15 or later): open `Freefall-Mac.zip` and move Freefall to
+- **Mac** (Apple Silicon, macOS 15 or later): open `Deskmarshal-Mac.zip` and move Deskmarshal to
   Applications. It is not signed by Apple: after the first refusal, choose Open Anyway in System
   Settings > Privacy & Security. Then allow Screen Recording and Accessibility, and open it again.
-- **Windows 10 or 11**: extract `Freefall-Windows.zip` and open `Freefall.exe`. If SmartScreen warns,
+- **Windows 10 or 11**: extract `Deskmarshal-Windows.zip` and open `Deskmarshal.exe`. If SmartScreen warns,
   choose More info, then Run anyway.
-- **Linux** (glibc 2.39 or later, x86-64, an X11 session): extract `Freefall-Linux.tar.gz`, run
-  `Freefall/install.sh` for the applications menu, then `Freefall/Freefall`.
+- **Linux** (glibc 2.39 or later, x86-64, an X11 session): extract `Deskmarshal-Linux.tar.gz`, run
+  `Deskmarshal/install.sh` for the applications menu, then `Deskmarshal/Deskmarshal`.
 - Choose a model in Settings. A ChatGPT subscription needs Codex and `codex login`.

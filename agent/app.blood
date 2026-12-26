@@ -23,7 +23,7 @@
 /// `{"type":"save","kind":"agent","name":NAME}` or the kind `code` when `can_code`. `suggest` is the
 /// kind that fits best. The answer is `saved`, with the automation and its `body`, or `not_saved`
 /// with a `text`. Otherwise the app closes standard input.
-namespace freefall.agent
+namespace deskmarshal.agent
 
 /// A longer line is not a screenshot.
 const MAX_LINE_BYTES: u64 = 40_000_000
@@ -44,8 +44,8 @@ pub struct Start {
 }
 
 pub struct Frame {
-    pub image: freefall.model.Image,
-    pub mapping: freefall.act.Mapping,
+    pub image: deskmarshal.model.Image,
+    pub mapping: deskmarshal.act.Mapping,
 }
 
 /// The app is gone, or does not follow the conversation.
@@ -126,8 +126,8 @@ pub fn App.look(mut a: App, turn: u64) -> Frame needs { std.sys.Stdio } fails { 
     tell("look", [("turn", std.json.Value.from_u64(turn))])?
     let v = a.hear("frame")?
     let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text_of(v, "image")), .Standard) catch { _ => fail NoApp { why: "the app sent a screenshot that is not base64" } }
-    let image = freefall.model.Image.read(move bytes) catch { _ => fail NoApp { why: "the app sent a screenshot that is not a PNG or JPEG picture" } }
-    let m = freefall.act.Mapping {
+    let image = deskmarshal.model.Image.read(move bytes) catch { _ => fail NoApp { why: "the app sent a screenshot that is not a PNG or JPEG picture" } }
+    let m = deskmarshal.act.Mapping {
         shot_w: image.width,
         shot_h: image.height,
         origin_x: number_of(v, "x"),

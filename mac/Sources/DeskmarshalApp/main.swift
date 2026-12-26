@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Freefall in Blood"
+        window.title = "Deskmarshal"
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: MainView(runner: runner))
         window.center()
@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.unhide(nil)
             show()
         }
-        // Events that Freefall posts go through its panel, to what is under it.
+        // Events that Deskmarshal posts go through its panel, to what is under it.
         runner.onPosting = { [self] on in panel.ignoresMouseEvents = on }
         runner.objectWillChange.receive(on: DispatchQueue.main).sink { [self] in
             guard runner.isBusy else { return }
@@ -63,12 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ring.orderOut(nil)
             }
         }.store(in: &watching)
-        // Esc stops a task from anywhere, unless Freefall pressed it.
+        // Esc stops a task from anywhere, unless Deskmarshal pressed it.
         let stopOnEsc: (NSEvent) -> Void = { [self] e in
             if e.keyCode == 53, !InputPoster.isOurs(e.cgEvent) { runner.stop() }
         }
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: stopOnEsc))
-        // A model cannot press Allow or change the settings: Freefall's windows ignore its events.
+        // A model cannot press Allow or change the settings: Deskmarshal's windows ignore its events.
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel]) { e in
             if InputPoster.isOurs(e.cgEvent) { return nil }
             if e.type == .keyDown { stopOnEsc(e) }
@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.submenu = menu
             bar.addItem(item)
         }
-        add("Freefall", [(t("Hide Freefall", "Masquer Freefall"), #selector(NSApplication.hide(_:)), "h"), (t("Quit Freefall", "Quitter Freefall"), #selector(NSApplication.terminate(_:)), "q")])
+        add("Deskmarshal", [(t("Hide Deskmarshal", "Masquer Deskmarshal"), #selector(NSApplication.hide(_:)), "h"), (t("Quit Deskmarshal", "Quitter Deskmarshal"), #selector(NSApplication.terminate(_:)), "q")])
         add(t("Edit", "Édition"), [
             (t("Undo", "Annuler"), Selector(("undo:")), "z"), (t("Cut", "Couper"), #selector(NSText.cut(_:)), "x"),
             (t("Copy", "Copier"), #selector(NSText.copy(_:)), "c"), (t("Paste", "Coller"), #selector(NSText.paste(_:)), "v"),

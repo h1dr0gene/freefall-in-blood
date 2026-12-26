@@ -1,7 +1,7 @@
 /// Text the way Python reads it. The original brain is written in Python, and its rules depend on
 /// what Python calls a space, a digit or a printable character, so these helpers follow the same
 /// Unicode tables (`py/tables.blood`) instead of Blood's own.
-namespace freefall.py
+namespace deskmarshal.py
 
 /// Whether `c` falls in one of the sorted, inclusive ranges of a flat table.
 pub fn in_ranges(table: [u32], c: u32) -> bool {

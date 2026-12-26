@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Freefall in Blood</string>
+	<string>Deskmarshal</string>
 	<key>CFBundleExecutable</key>
-	<string>Freefall</string>
+	<string>Deskmarshal</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.h1dr0gene.freefall-in-blood</string>
+	<string>io.github.h1dr0gene.deskmarshal</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Freefall</string>
+	<string>Deskmarshal</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -31,9 +31,9 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Freefall takes screenshots during a task and sends them to the model you chose, so that it sees what to do.</string>
+	<string>Deskmarshal takes screenshots during a task and sends them to the model you chose, so that it sees what to do.</string>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>Freefall uses Accessibility to click and type for you, and to stop when you press Esc.</string>
+	<string>Deskmarshal uses Accessibility to click and type for you, and to stop when you press Esc.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
 </dict>

@@ -1,5 +1,5 @@
 /// Asking a model over the network, and hearing its answer while it is still being written.
-namespace freefall.model
+namespace deskmarshal.model
 
 /// The model did not answer. `why` is safe to show.
 pub struct NoAnswer {

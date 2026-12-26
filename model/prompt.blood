@@ -1,5 +1,5 @@
 /// The two texts of every turn: how to answer, and where the task stands.
-namespace freefall.model
+namespace deskmarshal.model
 
 /// How many past lines the model is reminded of.
 const LAST_NOTES: u64 = 5
@@ -7,8 +7,8 @@ const LAST_CONFIRMED: u64 = 12
 const LAST_FEEDBACK: u64 = 6
 
 /// Models that point on a grid of 0 to 1000 instead of in pixels.
-pub fn model_space(model: str) -> freefall.lines.Space {
-    let low = freefall.py.lower(model)
+pub fn model_space(model: str) -> deskmarshal.lines.Space {
+    let low = deskmarshal.py.lower(model)
     if std.text.contains(low, "gemini") { return .Grid }
     let name = low.clone()
     for part in std.text.split(low, "/") { name = part.clone() }
@@ -30,8 +30,13 @@ fn after_minor(rest: str) -> str {
     if i == 1 { rest.clone() } else { rest[i..].clone() }
 }
 
+/// The same prompt, under this program's name.
+pub fn our_prompt(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space) -> str {
+    std.text.replace(system_prompt(platform, space), "Freefall", "Deskmarshal")
+}
+
 /// How the model must answer.
-pub fn system_prompt(platform: freefall.gate.Platform, space: freefall.lines.Space) -> str {
+pub fn system_prompt(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space) -> str {
     let text: str = match platform {
         .Macos => PROMPT_MACOS,
         .Windows => PROMPT_WINDOWS,
@@ -68,7 +73,7 @@ fn last(items: [str], n: u64, sep: str) -> str {
 
 /// What the model reads next to the screenshot. In a dry run nothing is executed, so it is told to
 /// go on as if every line had worked.
-pub fn build_context(p: Progress, width: i64, height: i64, space: freefall.lines.Space, dry_run: bool) -> str {
+pub fn build_context(p: Progress, width: i64, height: i64, space: deskmarshal.lines.Space, dry_run: bool) -> str {
     let out = "Task: ${p.task}"
     if p.notes.len() > 0 { out.push("\nNotes: ${last(p.notes, LAST_NOTES, " | ")}") }
     out.push("\nScreenshot: ${width}x${height} px, captured at t=0.00s")

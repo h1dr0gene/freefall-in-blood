@@ -1,7 +1,7 @@
 /// Which names and links `open` accepts. A plain app or folder name passes; a link must be HTTP,
 /// HTTPS or a mail draft. The checks match Python's `urllib.parse`, which the original relies on.
 /// Nothing here touches the network.
-namespace freefall.lines
+namespace deskmarshal.lines
 
 pub const LINK_REFUSED: str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft"
 pub const LINK_INVALID: str = "open_invalid_url: check the address and encode spaces as %20"
@@ -28,7 +28,7 @@ fn is_slash(b: u8) -> bool { b == '\\' || b == '/' }
 
 /// Why `open` refuses `name`, or `.None` when it is fine.
 pub fn link_error(raw: str) -> Option<str> {
-    let name = freefall.py.strip(raw)
+    let name = deskmarshal.py.strip(raw)
     if name.len() >= 2 && is_slash(name.byte(0)) && is_slash(name.byte(1)) {
         return .Some(PATH_REFUSED)
     }
@@ -38,7 +38,7 @@ pub fn link_error(raw: str) -> Option<str> {
     let .Some(colon) = scheme_end(name) else { return .None }
     let scheme = std.text.ascii_lower_str(name[..colon].clone())
     if scheme != "http" && scheme != "https" && scheme != "mailto" { return .Some(LINK_REFUSED) }
-    if has_bad_char(name) || !freefall.py.is_printable(unquote_url(name)) || !url_ok(name, colon, scheme) {
+    if has_bad_char(name) || !deskmarshal.py.is_printable(unquote_url(name)) || !url_ok(name, colon, scheme) {
         return .Some(LINK_INVALID)
     }
     .None
@@ -58,11 +58,11 @@ fn scheme_end(name: str) -> Option<u64> {
 }
 
 fn has_bad_char(name: str) -> bool {
-    let cs = freefall.py.chars(name)
+    let cs = deskmarshal.py.chars(name)
     for i in 0..cs.len() {
         let c = cs[i]
-        if freefall.py.is_space(c) || c == '\\' || c == '"' || c == '<' || c == '>' { return true }
-        if c == '%' && !(i + 2 < cs.len() && freefall.py.is_hex(cs[i + 1]) && freefall.py.is_hex(cs[i + 2])) {
+        if deskmarshal.py.is_space(c) || c == '\\' || c == '"' || c == '<' || c == '>' { return true }
+        if c == '%' && !(i + 2 < cs.len() && deskmarshal.py.is_hex(cs[i + 1]) && deskmarshal.py.is_hex(cs[i + 2])) {
             return true
         }
     }
@@ -140,7 +140,7 @@ fn url_ok(name: str, colon: u64, scheme: str) -> bool {
     let query: str = if q < url.len() { url[q + 1..].clone() } else { "" }
     url = url[..q].clone()
     for c in netloc.chars() {
-        if freefall.py.hides_url_delimiter(c) { return false }
+        if deskmarshal.py.hides_url_delimiter(c) { return false }
     }
     if scheme == "mailto" {
         // Only ordinary draft fields, never options of the mail program.
@@ -149,7 +149,7 @@ fn url_ok(name: str, colon: u64, scheme: str) -> bool {
         for field in query.split("&") {
             let eq = find_any(field, "=")
             if eq == field.len() { return false }
-            let key = freefall.py.lower(field[..eq])
+            let key = deskmarshal.py.lower(field[..eq])
             if key != "subject" && key != "body" { return false }
         }
         return true
@@ -159,7 +159,7 @@ fn url_ok(name: str, colon: u64, scheme: str) -> bool {
 
 /// `[^@/:,;?&%]+@[\w.-]+`, the whole text.
 fn is_mail_address(s: str) -> bool {
-    let cs = freefall.py.chars(s)
+    let cs = deskmarshal.py.chars(s)
     let i: u64 = 0
     while i < cs.len() && cs[i] != '@' {
         let c = cs[i]
@@ -168,7 +168,7 @@ fn is_mail_address(s: str) -> bool {
     }
     if i == 0 || i + 1 >= cs.len() { return false }
     for j in i + 1..cs.len() {
-        if !(freefall.py.is_word(cs[j]) || cs[j] == '.' || cs[j] == '-') { return false }
+        if !(deskmarshal.py.is_word(cs[j]) || cs[j] == '.' || cs[j] == '-') { return false }
     }
     true
 }

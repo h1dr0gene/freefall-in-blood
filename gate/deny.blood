@@ -1,7 +1,7 @@
 /// The rules on typed text: dangerous shell commands are refused, changes to Microsoft Defender
-/// and commands that start another Freefall ask first. A search that runs out of budget counts as
+/// and commands that start another Deskmarshal ask first. A search that runs out of budget counts as
 /// a match: the gate fails closed.
-namespace freefall.gate
+namespace deskmarshal.gate
 
 const ANY_CASE: Flags = Flags { ignore_case: true }
 const ANY_CASE_VERBOSE: Flags = Flags { ignore_case: true, verbose: true }
@@ -33,7 +33,7 @@ pub fn Patterns.new() -> Patterns fails { BadPattern } {
         command_word: Pattern.new(WIN_COMMAND_WORD, ANY_CASE)?,
         shell_word: Pattern.new(WIN_SHELL_WORD, ANY_CASE)?,
         split_var: Pattern.new(WIN_SPLIT_VAR, Flags {})?,
-        agent: Pattern.new(FREEFALL_AGENT, ANY_CASE_VERBOSE)?,
+        agent: Pattern.new(std.text.replace(FREEFALL_AGENT, "(?:freefall|freefall)", "(?:freefall|deskmarshal)"), ANY_CASE_VERBOSE)?,
         checks_off: Pattern.new(CHECKS_OFF, ANY_CASE)?,
     }
 }
@@ -109,7 +109,7 @@ const NOT_PROSE: [str; 18] = [
     "then", "elif", "time", "exec", "nohup", "env", "command", "winpty",
 ]
 
-fn is_alnum(c: u32) -> bool { c != '_' && freefall.py.is_word(c) }
+fn is_alnum(c: u32) -> bool { c != '_' && deskmarshal.py.is_word(c) }
 
 fn is_prose_mark(c: u32) -> bool {
     c == '.' || c == ',' || c == '!' || c == '?' || c == '\'' || c == '-' || c == ':' || c == '\\' || c == '/'
@@ -119,11 +119,11 @@ fn is_prose_mark(c: u32) -> bool {
 fn is_prose_word(word: [u32]) -> bool {
     let has_letter = false
     for c in word {
-        if is_alnum(c) && !freefall.py.is_digit(c) { has_letter = true }
+        if is_alnum(c) && !deskmarshal.py.is_digit(c) { has_letter = true }
     }
     let end = word.len()
     while end > 0 && is_prose_mark(word[end - 1]) && word[end - 1] != '-' && word[end - 1] != '\\' && word[end - 1] != '/' { end -= 1 }
-    has_letter && !is_one_of(freefall.py.text(word[0..end]), NOT_PROSE)
+    has_letter && !is_one_of(deskmarshal.py.text(word[0..end]), NOT_PROSE)
 }
 
 /// Whether every `start` is a word of a sentence, as in "Please start rm work on the branch".
@@ -131,21 +131,21 @@ pub fn starts_in_prose(text: [u32]) -> bool {
     let plain: Vec<u32> = []
     for c in text {
         if is_invisible_mark(c) { continue }
-        if !freefall.py.is_space(c) && !is_prose_mark(c) && !is_alnum(c) { return false }
+        if !deskmarshal.py.is_space(c) && !is_prose_mark(c) && !is_alnum(c) { return false }
         plain.push(if c == 0x17F { 's' } else if c == 0x212A { 'k' } else { c })
     }
-    let low = freefall.py.chars(freefall.py.lower(freefall.py.text(plain)))
+    let low = deskmarshal.py.chars(deskmarshal.py.lower(deskmarshal.py.text(plain)))
     let found = false
     // The word before the current one.
     let before: (u64, u64) = (0, 0)
     let i: u64 = 0
     while i < low.len() {
-        if freefall.py.is_space(low[i]) {
+        if deskmarshal.py.is_space(low[i]) {
             i += 1
             continue
         }
         let end = i
-        while end < low.len() && !freefall.py.is_space(low[end]) { end += 1 }
+        while end < low.len() && !deskmarshal.py.is_space(low[end]) { end += 1 }
         let k = i
         while k < end {
             let left = k == i || !is_alnum(low[k - 1])
@@ -166,7 +166,7 @@ pub fn starts_in_prose(text: [u32]) -> bool {
     found
 }
 
-/// What a command that starts another Freefall gets.
+/// What a command that starts another Deskmarshal gets.
 @derive(Copy)
 pub enum Agent {
     None,
@@ -207,7 +207,7 @@ fn at_command_position(cs: [u32], start: u64) -> bool {
     let broke = false
     while j > 0 {
         let c = cs[j - 1]
-        if c != '\'' && c != '"' && c != '(' && c != '`' && !freefall.py.is_space(c) { break }
+        if c != '\'' && c != '"' && c != '(' && c != '`' && !deskmarshal.py.is_space(c) { break }
         if is_line_break(c) { broke = true }
         j -= 1
     }
@@ -216,7 +216,7 @@ fn at_command_position(cs: [u32], start: u64) -> bool {
     c == ';' || c == '&' || c == '|' || is_line_break(c) || (c == '$' && at(cs, j) == '(')
 }
 
-/// Whether the text starts another Freefall agent.
+/// Whether the text starts another Freefall agent, or this one.
 pub fn Patterns.starts_agent(p: Patterns, text: [u32]) -> Agent {
     p.search_agent(text) catch { TooHard {} => .ChecksOff }
 }
