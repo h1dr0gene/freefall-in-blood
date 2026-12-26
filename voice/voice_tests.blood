@@ -43,6 +43,17 @@ test "a recording that cannot hold a task is refused before it is read" {
     assert verdict(cut.view_of()[0..5000]) == "short"
 }
 
+test "the silence after a recording keeps it whole" {
+    let before = wav(16_000, 1, 10, 3000)
+    let after = with_silence(before)?
+    let was = samples(before)?
+    let now = samples(after)?
+    assert now.1 - now.0 == was.1 - was.0 + 19_200
+    assert now.1 == after.len()
+    for i in 0..was.1 - was.0 { assert after[now.0 + i] == before.byte(was.0 + i) }
+    for i in was.1 - was.0..now.1 - now.0 { assert after[now.0 + i] == 0 }
+}
+
 fn words(answer: str) -> str { words_of(answer) catch { NotHeard { why, .. } => "(${why.name()})" } }
 
 test "the answer becomes one plain line" {

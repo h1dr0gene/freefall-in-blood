@@ -75,6 +75,7 @@ pub fn hear() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { 
     if size.len > RATE * 2 * (MAX_SECONDS + 2) { fail not_heard(.Long) }
     let sound = std.sys.Fs.read(recording) catch { _ => fail not_heard(.BadSound) }
     check_sound(sound)?
+    std.sys.Fs.write(recording, with_silence(sound)?) catch { _ => fail NotHeard { why: .Failed, detail: "cannot write $recording" } }
     let cmd = std.sys.command(engine()?)
     // From inside the folder: on Windows, this program cannot read a path with an accent, which the
     // name of the user may have.

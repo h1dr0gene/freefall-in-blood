@@ -97,6 +97,30 @@ pub fn check_sound(b: [u8]) fails { NotHeard } {
     if loudest < FAINT { fail not_heard(.Silent) }
 }
 
+/// The same recording with a moment of silence after it. When the sound stops in the middle of a
+/// sentence, the model invents an end for it; before a silence, it does not.
+pub fn with_silence(b: [u8]) -> Vec<u8> fails { NotHeard } {
+    let (start, end) = samples(b)?
+    let silence = RATE * 2 * 6 / 10
+    let size = end - start + silence
+    let out = std.bytes.Bytes.with_capacity(44 + size)
+    out.push_str("RIFF")
+    out.push_u32_le((36 + size).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(1)
+    out.push_u32_le(RATE.to_u32())
+    out.push_u32_le((RATE * 2).to_u32())
+    out.push_u16_le(2)
+    out.push_u16_le(16)
+    out.push_str("data")
+    out.push_u32_le(size.to_u32())
+    out.push_bytes(b[start..end])
+    for _ in 0..silence { out.push_byte(0) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
 /// The words of the answer of the speech program: one line, without anything invisible in it.
 pub fn words_of(answer: str) -> str fails { NotHeard } {
     for line in std.text.split(answer, "\n") {
