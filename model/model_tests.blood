@@ -77,6 +77,81 @@ test "events of both kinds of servers are read" {
     assert kind_of(responses.event("{\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"no\"}}}")) == "failed no"
 }
 
+test "events of Claude and Gemini are read" {
+    let claude: Api = .Messages
+    assert kind_of(claude.event("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"cli\"}}")) == "text cli"
+    assert kind_of(claude.event("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}")) == "nothing"
+    assert kind_of(claude.event("{\"type\":\"ping\"}")) == "nothing"
+    assert kind_of(claude.event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}")) == "cut "
+    assert kind_of(claude.event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}")) == "failed the model refused to answer"
+    assert kind_of(claude.event("{\"type\":\"message_stop\"}")) == "end"
+    assert kind_of(claude.event("{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}")) == "failed busy"
+    let gemini: Api = .Generate
+    assert kind_of(gemini.event("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hm\",\"thought\":true},{\"text\":\"cli\"}]}}]}")) == "text cli"
+    assert kind_of(gemini.event("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]},\"finishReason\":\"MAX_TOKENS\"}]}")) == "cut x"
+    assert kind_of(gemini.event("{\"promptFeedback\":{\"blockReason\":\"OTHER\"}}")) == "failed the model refused to answer (OTHER)"
+    assert kind_of(gemini.event("{\"usageMetadata\":{}}")) == "nothing"
+}
+
+fn e(vendor: str, model: str, api: Api) -> Endpoint {
+    Endpoint { vendor: vendor.clone(), model: model.clone(), base_url: "https://x", api, key: .Some("k") }
+}
+
+fn has(body: str, part: str) -> bool { std.text.contains(body, part) }
+
+test "each model is asked to think little, in its own way" {
+    let r = Request { system: "s", context: "c", image: Image { width: 1, height: 1, kind: "image/png", bytes: [] } }
+    assert has(e("anthropic", "claude-haiku-5-5", .Messages).body(r), "\"effort\":\"low\"")
+    assert has(e("anthropic", "claude-haiku-5-5", .Messages).body(r), "\"max_tokens\":2648")
+    assert !has(e("anthropic", "claude-haiku-4-5", .Messages).body(r), "effort")
+    assert !has(e("anthropic", "claude-opus-5-6", .Messages).body(r), "temperature")
+    assert has(e("gemini", "gemini-3.8-flash", .Generate).body(r), "\"thinkingLevel\":\"low\"")
+    assert has(e("gemini", "gemini-3.1-flash-lite", .Generate).body(r), "\"thinkingLevel\":\"minimal\"")
+    assert has(e("gemini", "gemini-2.5-flash", .Generate).body(r), "\"thinkingBudget\":0")
+    assert !has(e("gemini", "gemini-2.5-pro", .Generate).body(r), "thinkingConfig")
+    assert has(e("deepseek", "deepseek-flash", .Chat).body(r), "\"thinking\":{\"type\":\"disabled\"}")
+    assert version_in("claude-3-5-haiku-20241022", "claude").0 == 3
+}
+
+test "a key only goes to the vendor it is from" {
+    for p in [("sk-ant-api03-x", "anthropic"), ("sk-or-v1-x", "openrouter"), ("AIzaSyx", "gemini"), ("sk-proj-x", "openai"), ("sk-0123456789abcdef0123456789abcdef", "deepseek"), ("sk-something", ""), ("", "")] {
+        assert vendor_of(p.0) == p.1
+    }
+}
+
+test "the models offered can read a screen" {
+    let gemini = std.json.decode<std.json.Value>("{\"models\":[{\"name\":\"models/gemini-x\",\"supportedGenerationMethods\":[\"generateContent\"]},{\"name\":\"models/gemini-3.8-flash\",\"supportedGenerationMethods\":[\"generateContent\"]},{\"name\":\"models/y\",\"supportedGenerationMethods\":[\"embedContent\"]}]}")?
+    assert model_names(gemini, "gemini") == ["gemini-3.8-flash", "gemini-x"]
+    let router = std.json.decode<std.json.Value>("{\"data\":[{\"id\":\"a/b\",\"architecture\":{\"input_modalities\":[\"text\"]}},{\"id\":\"c/d\",\"architecture\":{\"input_modalities\":[\"text\",\"image\"]}}]}")?
+    assert model_names(router, "openrouter") == ["c/d"]
+    assert first_that_sees(["llama3", "qwen3-vl:8b"]) == .Some("qwen3-vl:8b")
+}
+
+test "the one file of an archive is written, however it is cut" {
+    provide { std.sys.Host } {
+        let path = "/tmp/deskmarshal-tar-test"
+        for step in [1u64, 7, 512, 2000] {
+            let archive: Vec<u8> = []
+            for _ in 0..1536 { archive.push(0) }
+            for i in 0..11 { let digits: [u8; 11] = [48, 48, 48, 48, 48, 48, 48, 49, 49, 48, 51]; archive[124 + i] = digits[i] }
+            for i in 0..579 { archive[512 + i] = 65 }
+            std.sys.Fs.remove(path) catch { _ => {} }
+            let file = std.sys.Fs.open(path, .CreateNew)?
+            let t = Tar {}
+            let at: u64 = 0
+            while at < archive.len() {
+                let end = if at + step > archive.len() { archive.len() } else { at + step }
+                t.take(archive[at..end], file)?
+                at = end
+            }
+            std.sys.Fs.close(move file)?
+            let written = std.sys.Fs.read(path)?
+            assert written.len() == 579 && written[0] == 65 && written[578] == 65 && t.left == 0
+        }
+        std.sys.Fs.remove(path)?
+    }
+}
+
 fn refusal(spec: str, url: str) -> str needs { std.sys.Env } {
     try {
         let _ = Endpoint.read(spec, url)?
@@ -92,7 +167,7 @@ test "screenshots and keys only leave this computer encrypted" {
         for url in ["http://example.com/v1", "http://127.0.0.1.example.com/v1", "http://localhost@example.com", "ftp://127.0.0.1", "http://192.168.1.5:11434/v1"] {
             assert refusal("vllm:x", url) != "accepted"
         }
-        for spec in ["", "gpt", "nobody:x", "ollama:"] { assert refusal(spec, "") != "accepted" }
+        for spec in ["", "gpt", "nobody:x", "vllm:"] { assert refusal(spec, "") != "accepted" }
     }
 }
 

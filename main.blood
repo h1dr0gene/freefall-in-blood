@@ -25,6 +25,10 @@ const USAGE: str = """
 
     deskmarshal session           for an app: one task, as JSON lines (see agent/app.blood)
 
+    deskmarshal setup WHAT    get a model ready: `chatgpt` signs in with your browser, `local` downloads
+                              a free one with Ollama, and `anthropic`, `openai`, `gemini`... check the
+                              key in ANTHROPIC_API_KEY... and list the models (see model/setup.blood)
+
     deskmarshal automations       the automations that sessions became (--json: one object per line)
 
     deskmarshal version
@@ -193,6 +197,10 @@ pub fn main() -> u8 needs { std.sys.Host } {
             }
             "session" => {
                 provide { http.DnsLookup, http.tls.Live } { serve() }
+            }
+            "setup" => {
+                if args.len() < 2 { fail BadUsage { why: "setup takes chatgpt, local, look, or a vendor such as anthropic" } }
+                provide { http.DnsLookup, http.tls.Live } { deskmarshal.model.setup(args[1], if args.len() > 3 && args[2] == "--base-url" { args[3] } else { "" }) }
             }
             "automations" => list(args.len() > 1 && args[1] == "--json")?,
             "version" | "--version" => std.sys.Stdio.write_out("deskmarshal $VERSION\n")?,

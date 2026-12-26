@@ -68,4 +68,6 @@ pub fn Image.read(move bytes: Vec<u8>) -> Image fails { NotAnImage } {
     Image { width: size.0, height: size.1, kind, bytes: move bytes }
 }
 
-pub fn Image.data_url(i: Image) -> str { "data:${i.kind};base64,${std.enc.base64_str(i.bytes, .Standard)}" }
+pub fn Image.base64(i: Image) -> str { std.enc.base64_str(i.bytes, .Standard) }
+
+pub fn Image.data_url(i: Image) -> str { "data:${i.kind};base64,${i.base64()}" }

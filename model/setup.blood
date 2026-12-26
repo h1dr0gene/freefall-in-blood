@@ -1,0 +1,335 @@
+/// Getting a model ready for who has none: ChatGPT, a key, or a free model on this computer. An app runs
+/// `deskmarshal setup WHAT` and reads one JSON object per line:
+///
+///     {"type":"progress","done":12,"all":127}      a download, in megabytes
+///     {"type":"open","url":"https://..."}          the page to open in the user's browser
+///     {"type":"ready","provider":"anthropic","model":"claude-haiku-5-5","models":["claude-haiku-5-5"]}
+///     {"type":"failed","text":"..."}
+///
+/// It ends after `ready` or `failed`. Ending the program cancels what it does.
+namespace deskmarshal.model
+
+fn say(message: [(str, std.json.Value)]) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${object(message).encode()}\n") catch { _ => {} }
+}
+
+fn names(items: [str]) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for i in items { out.push(text(i)) }
+    list(out)
+}
+
+fn ready(provider: str, model: str, models: [str]) needs { std.sys.Stdio } {
+    say([("type", text("ready")), ("provider", text(provider)), ("model", text(model)), ("models", names(models))])
+}
+
+fn progress(done: u64, all: u64) needs { std.sys.Stdio } {
+    say([("type", text("progress")), ("done", int((done / 1_000_000).to_i64())), ("all", int((all / 1_000_000).to_i64()))])
+}
+
+/// Which vendor a key is from, or nothing. A key only goes to its own vendor, so a guess is not enough.
+pub fn vendor_of(key: str) -> str {
+    for p in [("sk-ant-", "anthropic"), ("sk-or-", "openrouter"), ("AIza", "gemini"), ("AQ.", "gemini"), ("vck_", "vercel"), ("sk-proj-", "openai"), ("sk-svcacct-", "openai")] {
+        if std.text.starts_with(key, p.0) { return p.1.clone() }
+    }
+    if std.text.starts_with(key, "sk-") && std.text.contains(key, "T3BlbkFJ") { return "openai" }
+    // DeepSeek: `sk-` and 32 lowercase hexadecimal digits.
+    if key.len() == 35 && std.text.starts_with(key, "sk-") {
+        for i in 3..key.len() {
+            let c = key.byte(i)
+            if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return "" }
+        }
+        return "deepseek"
+    }
+    ""
+}
+
+/// Run one `setup`. `what` is `chatgpt`, `local`, `look`, or a vendor whose key is in its variable.
+pub fn setup(what: str, base_url: str)
+    needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+{
+    try {
+        match what {
+            "chatgpt" => connect_chatgpt()?,
+            "local" => fetch_local(base_url)?,
+            "look" => look(base_url),
+            _ => {
+                let e = Endpoint.read("$what:-", base_url)?
+                let models = e.models()?
+                if models.len() == 0 { fail NoAnswer { why: "${host_of(e.base_url)} has no model that reads pictures" } }
+                let model = models[0].clone()
+                if what == "ollama" {
+                    let .Some(sees) = first_that_sees(models) else { fail NoAnswer { why: "no model here reads pictures" } }
+                    model = sees
+                }
+                ready(what, model, models)
+            }
+        }
+    } catch {
+        BadModel { why } => say([("type", text("failed")), ("text", text(why))]),
+        NoAnswer { why } => say([("type", text("failed")), ("text", text(why))]),
+    }
+}
+
+/// What is ready already: `{"type":"look","chatgpt":true,"local":"qwen3-vl:4b-instruct","ollama":true}`.
+fn look(base_url: str)
+    needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+{
+    let signed_in = false
+    if find_codex(std.sys.home_dir() ?? "") is .Some(_) {
+        try {
+            let c = Codex.open("default")?
+            Codex.close(move c)
+            signed_in = true
+        } catch { NoAnswer { .. } => {} }
+    }
+    let running = false
+    let local: str = ""
+    try {
+        let models = Endpoint.read("ollama:-", base_url)?.models()?
+        running = true
+        local = first_that_sees(models) ?? ""
+    } catch { _ => {} }
+    say([("type", text("look")), ("chatgpt", yes(signed_in)), ("ollama", yes(running)), ("local", text(local))])
+}
+
+/// Names of local models that read pictures.
+const SEEING: [str; 14] = [
+    "qwen3-vl", "qwen2.5vl", "qwen3.5", "holo", "llava", "llama3.2-vision", "minicpm-v", "moondream", "gemma3", "gemma4",
+    "granite3.2-vision", "mistral-small3", "-vl", "vision",
+]
+
+fn first_that_sees(models: [str]) -> Option<str> {
+    for s in SEEING {
+        for m in models { if std.text.contains(deskmarshal.py.lower(m), s) { return .Some(m.clone()) } }
+    }
+    .None
+}
+
+/// Have the Ollama on this computer download the usual local model.
+fn fetch_local(base_url: str)
+    needs { std.sys.Stdio, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { BadModel, NoAnswer }
+{
+    let e = Endpoint.read("ollama:", base_url)?
+    let root = std.text.replace("${e.base_url}/", "/v1/", "")
+    let req = http.ClientRequest.post("$root/api/pull").with_json_body(object([("model", text(e.model))]).encode()).with_timeout(e.timeouts())
+    try {
+        let s = http.HttpStream.open(req, e.stream_config())?
+        defer http.HttpStream.close(move s)
+        if !s.is_ok() { fail e.refused(s.status(), s.read_all_text()?) }
+        let line = std.bytes.Bytes.new()
+        let last: u64 = 0
+        let done = false
+        loop {
+            let .Some(chunk) = s.next_chunk()? else { break }
+            for b in chunk {
+                if b != 10 {
+                    line.push_byte(b)
+                    continue
+                }
+                let v = std.json.Value.parse_bytes(line.view_of()) catch { _ => .Null }
+                line = std.bytes.Bytes.new()
+                if !member(v, "error").is_null() { fail NoAnswer { why: "Ollama: ${e.safe_message(error_text(v))}" } }
+                if member(v, "status").as_str() == .Some("success") { done = true }
+                let all = member(v, "total").as_u64() ?? 0
+                let got = member(v, "completed").as_u64() ?? 0
+                // The big file only: the small ones would make the bar jump.
+                if all > 100_000_000 && got / 10_000_000 != last {
+                    last = got / 10_000_000
+                    progress(got, all)
+                }
+            }
+        }
+        if !done { fail NoAnswer { why: "the download stopped before its end: try again" } }
+        ready("ollama", e.model, [e.model.clone()])
+    } catch {
+        NoAnswer { why } => fail NoAnswer { why },
+        err => fail e.failed(err),
+    }
+}
+
+/// Codex for one kind of computer, from its own releases, and what the file must be.
+struct Download {
+    name: str,
+    size: u64,
+    sha256: str,
+}
+
+const CODEX_RELEASE: str = "https://github.com/openai/codex/releases/download/rust-v0.180.0"
+
+const CODEX_MAC: Download = Download { name: "codex-aarch64-apple-darwin.tar.gz", size: 121_714_133, sha256: "831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a" }
+const CODEX_LINUX: Download = Download { name: "codex-x86_64-unknown-linux-musl.tar.gz", size: 127_284_127, sha256: "5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008" }
+const CODEX_WINDOWS: Download = Download { name: "codex-x86_64-pc-windows-msvc.exe.tar.gz", size: 139_403_122, sha256: "8ca51234e167abcb26fcb94dddfef4d5a6f643d5c532aef8e395b72031f6a91e" }
+
+fn codex_download() -> Download {
+    match std.os.target() {
+        .MacOs => CODEX_MAC,
+        .Windows => CODEX_WINDOWS,
+        _ => CODEX_LINUX,
+    }
+}
+
+/// Sign in to ChatGPT in the user's browser, with a Codex downloaded for it when there is none that works.
+fn connect_chatgpt()
+    needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    let home = std.sys.home_dir() ?? ""
+    let works = false
+    if find_codex(home) is .Some(_) {
+        try {
+            let c = Codex.start("default")?
+            Codex.close(move c)
+            works = true
+        } catch { NoAnswer { .. } => {} }
+    }
+    if !works { fetch_codex(home)? }
+    let c = Codex.start("default")?
+    let done = c.sign_in() catch {
+        NoAnswer { why } => {
+            Codex.close(move c)
+            fail NoAnswer { why }
+        }
+    }
+    Codex.close(move c)
+    if done { ready("chatgpt", "default", ["default"]) }
+}
+
+const SIGN_IN_SECONDS: u64 = 900
+
+fn Codex.sign_in(mut c: Codex) -> bool needs { std.sys.Stdio, std.sys.Clock } fails { NoAnswer } {
+    if !c.account()?.is_null() { return true }
+    let begun = c.request("account/login/start", object([("type", text("chatgpt"))]), 30)?
+    let url = member(begun, "authUrl").as_str() ?? ""
+    if !std.text.starts_with(url, "https://") { fail NoAnswer { why: "Codex did not give a page to sign in on" } }
+    say([("type", text("open")), ("url", text(url))])
+    let deadline = std.sys.Clock.now() + SIGN_IN_SECONDS * SECOND
+    loop {
+        let m = if c.early.len() > 0 { c.early.remove(0) catch { _ => .Null } } else { c.receive(deadline, "nobody signed in")? }
+        if member(m, "method").as_str() != .Some("account/login/completed") { continue }
+        let p = member(m, "params")
+        if member(p, "success").as_bool() ?? false { return true }
+        let why = member(p, "error").as_str() ?? ""
+        fail NoAnswer { why: if why.is_empty() { "the sign-in did not finish" } else { "the sign-in did not finish: ${deskmarshal.py.prefix(why, 200)}" } }
+    }
+}
+
+fn no_file(path: str) -> NoAnswer { NoAnswer { why: "cannot write $path: is the disk full?" } }
+
+/// Download Codex into this program's own folder. The file is only used when it is exactly the one that
+/// this program was tried with.
+fn fetch_codex(home: str)
+    needs { std.sys.Stdio, std.sys.Fs, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
+    for d in ["$home/.deskmarshal", "$home/.deskmarshal/codex"] {
+        if !(std.sys.Fs.exists(d) catch { _ => false }) { std.sys.Fs.create_dir_mode(d, 448) catch { _ => fail no_file(d) } }
+    }
+    let what = codex_download()
+    let part = "${own_codex(home)}.part"
+    std.sys.Fs.remove(part) catch { _ => {} }
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 448) catch { _ => fail no_file(part) }
+    let fine = unpack(what, file) catch {
+        NoAnswer { why } => {
+            std.sys.Fs.close(move file) catch { _ => {} }
+            std.sys.Fs.remove(part) catch { _ => {} }
+            fail NoAnswer { why }
+        }
+    }
+    std.sys.Fs.close(move file) catch { _ => fail no_file(part) }
+    if !fine {
+        std.sys.Fs.remove(part) catch { _ => {} }
+        fail NoAnswer { why: "the downloaded file is not the one that was expected, so it was deleted: try again" }
+    }
+    std.sys.Fs.remove(own_codex(home)) catch { _ => {} }
+    std.sys.Fs.rename(part, own_codex(home)) catch { _ => fail no_file(own_codex(home)) }
+}
+
+/// Where a release file really is: GitHub sends to another host.
+fn open_download(url: str) -> http.HttpStream
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer, http.ClientError }
+{
+    let there = url.clone()
+    for _ in 0..4 {
+        let req = http.ClientRequest.get(there).with_timeout(http.ClientTimeout { connect_ms: 15_000, headers_ms: 60_000, idle_ms: 60_000, total_ms: 0 })
+        let s = http.HttpStream.open(req, http.StreamConfig { max_body_bytes: .Some(400_000_000), read_chunk_bytes: 262_144, ..http.StreamConfig.default() })?
+        if s.is_ok() { return s }
+        let next = s.header("location") ?? ""
+        let status = s.status()
+        http.HttpStream.close(move s)
+        if !std.text.starts_with(next, "https://") { fail NoAnswer { why: "HTTP $status from ${host_of(there)}" } }
+        there = next
+    }
+    fail NoAnswer { why: "the download was sent from place to place" }
+}
+
+/// Write the one file of a `.tar.gz` while it arrives. Returns whether the archive was the right one.
+fn unpack(what: Download, file: std.os.Fd) -> bool
+    needs { std.sys.Stdio, std.sys.Fs, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    try {
+        let s = open_download("$CODEX_RELEASE/${what.name}")?
+        defer http.HttpStream.close(move s)
+        let hash = std.crypto.Sha256.new()
+        let gz = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: 600_000_000 })
+        let tar = Tar {}
+        let got: u64 = 0
+        let shown: u64 = 0
+        loop {
+            let .Some(chunk) = s.next_chunk()? else { break }
+            got += chunk.len()
+            if got > what.size { return false }
+            hash.update(chunk)
+            let at: u64 = 0
+            while at < chunk.len() {
+                let out: Vec<u8> = []
+                let (used, _) = gz.push_bounded(chunk[at..], 1_048_576, mut out) catch { _ => return false }
+                at += used
+                tar.take(out, file)?
+                if used == 0 && out.len() == 0 { break }
+            }
+            if got / 2_000_000 != shown {
+                shown = got / 2_000_000
+                progress(got, what.size)
+            }
+        }
+        loop {
+            let out: Vec<u8> = []
+            let n = gz.finish_bounded(1_048_576, mut out) catch { _ => return false }
+            tar.take(out, file)?
+            if n == 0 { break }
+        }
+        got == what.size && std.enc.hex_32(hash.finish()) == what.sha256 && tar.left == 0 && tar.head.len() == 512
+    } catch {
+        NoAnswer { why } => fail NoAnswer { why },
+        std.sys.IoError { .. } => fail NoAnswer { why: "cannot write the file: is the disk full?" },
+        _ => fail NoAnswer { why: "the download stopped: check the connection and try again" },
+    }
+}
+
+/// The first file of a tar archive.
+struct Tar {
+    head: Vec<u8> = [],
+    /// Bytes of the file that are still to come.
+    left: u64 = 0,
+}
+
+fn Tar.take(mut t: Tar, bytes: [u8], file: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < bytes.len() && t.head.len() < 512 {
+        t.head.push(bytes[at])
+        at += 1
+        if t.head.len() == 512 {
+            for i in 124..135 { if t.head[i] >= 48 && t.head[i] < 56 { t.left = t.left * 8 + (t.head[i] - 48).to_u64() } }
+        }
+    }
+    let end = if bytes.len() - at > t.left { at + t.left } else { bytes.len() }
+    if end > at {
+        std.sys.Fs.write_all(file, bytes[at..end])?
+        t.left -= end - at
+    }
+}

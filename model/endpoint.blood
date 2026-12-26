@@ -1,14 +1,19 @@
-/// Where a model is and how to reach it: `openai:NAME`, `openrouter:NAME`, `ollama:NAME`,
-/// `lmstudio:NAME`, `vllm:NAME` or `openai-compatible:NAME`.
+/// Where a model is and how to reach it: `openai:NAME`, `anthropic:NAME`, `gemini:NAME`,
+/// `openrouter:NAME`, `deepseek:NAME`, `vercel:NAME`, `ollama:NAME`, `lmstudio:NAME`, `vllm:NAME` or
+/// `openai-compatible:NAME`. With nothing after the colon, some choose a model themselves.
 namespace deskmarshal.model
 
-/// The two ways OpenAI's servers, and those that copy them, take a request.
+/// The ways servers take a request.
 @derive(Copy, Eq)
 pub enum Api {
     /// `/responses`: OpenAI itself.
     Responses,
-    /// `/chat/completions`: everyone else.
+    /// `/chat/completions`: those that copy OpenAI.
     Chat,
+    /// `/messages`: Claude.
+    Messages,
+    /// `/models/NAME:streamGenerateContent`: Gemini.
+    Generate,
 }
 
 pub struct Endpoint {
@@ -18,6 +23,8 @@ pub struct Endpoint {
     pub api: Api,
     /// Sent to `base_url` only, never shown.
     pub key: Option<str>,
+    /// Leave out the setting that makes the model think less: some models refuse it.
+    pub free_thinking: bool = false,
 }
 
 /// A model that cannot be used as asked, and what to do about it.
@@ -31,16 +38,28 @@ struct Vendor {
     /// The variable that holds the key.
     key: str,
     needs_key: bool,
+    /// The model for who does not choose one. Empty: they must.
+    usual: str,
+    api: Api = .Chat,
 }
 
-const VENDORS: [Vendor; 6] = [
-    Vendor { name: "openai", base_url: "https://api.openai.com/v1", key: "OPENAI_API_KEY", needs_key: true },
-    Vendor { name: "openrouter", base_url: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", needs_key: true },
-    Vendor { name: "ollama", base_url: "http://127.0.0.1:11434/v1", key: "OLLAMA_API_KEY", needs_key: false },
-    Vendor { name: "lmstudio", base_url: "http://127.0.0.1:1234/v1", key: "LMSTUDIO_API_KEY", needs_key: false },
-    Vendor { name: "vllm", base_url: "http://127.0.0.1:8000/v1", key: "VLLM_API_KEY", needs_key: false },
-    Vendor { name: "openai-compatible", base_url: "http://127.0.0.1:8000/v1", key: "OPENAI_COMPATIBLE_API_KEY", needs_key: false },
+/// The usual models are those that did best in the original's own benchmark, else the newest fast one
+/// that reads pictures.
+const VENDORS: [Vendor; 10] = [
+    Vendor { name: "openai", base_url: "https://api.openai.com/v1", key: "OPENAI_API_KEY", needs_key: true, usual: "gpt-6-luna", api: .Responses },
+    Vendor { name: "anthropic", base_url: "https://api.anthropic.com/v1", key: "ANTHROPIC_API_KEY", needs_key: true, usual: "claude-haiku-5-5", api: .Messages },
+    Vendor { name: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta", key: "GEMINI_API_KEY", needs_key: true, usual: "gemini-3.8-flash", api: .Generate },
+    Vendor { name: "openrouter", base_url: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", needs_key: true, usual: "anthropic/claude-haiku-5.5" },
+    Vendor { name: "deepseek", base_url: "https://api.deepseek.com", key: "DEEPSEEK_API_KEY", needs_key: true, usual: "deepseek-flash" },
+    Vendor { name: "vercel", base_url: "https://ai-gateway.vercel.sh/v1", key: "AI_GATEWAY_API_KEY", needs_key: true, usual: "anthropic/claude-haiku-5.5" },
+    Vendor { name: "ollama", base_url: "http://127.0.0.1:11434/v1", key: "OLLAMA_API_KEY", needs_key: false, usual: LOCAL_MODEL },
+    Vendor { name: "lmstudio", base_url: "http://127.0.0.1:1234/v1", key: "LMSTUDIO_API_KEY", needs_key: false, usual: "" },
+    Vendor { name: "vllm", base_url: "http://127.0.0.1:8000/v1", key: "VLLM_API_KEY", needs_key: false, usual: "" },
+    Vendor { name: "openai-compatible", base_url: "http://127.0.0.1:8000/v1", key: "OPENAI_COMPATIBLE_API_KEY", needs_key: false, usual: "" },
 ]
+
+/// A free model that reads pictures and runs on an ordinary computer.
+pub const LOCAL_MODEL: str = "qwen3-vl:4b-instruct"
 
 /// The host in a URL, without its port.
 pub fn host_of(url: str) -> str {
@@ -66,9 +85,10 @@ pub fn Endpoint.read(spec: str, base_url: str) -> Endpoint needs { std.sys.Env }
     let cut = std.text.find(spec, ":") catch { std.NotFound { .. } => fail unknown(spec) }
     let name = spec[0..cut].clone()
     let model = spec[cut + 1..].clone()
-    if model.is_empty() { fail BadModel { why: "no model name after \"$name:\"" } }
     for v in VENDORS {
         if v.name != name { continue }
+        if model.is_empty() { model = v.usual.clone() }
+        if model.is_empty() { fail BadModel { why: "no model name after \"$name:\"" } }
         let url = if base_url.is_empty() { v.base_url.clone() } else { base_url.clone() }
         while std.text.ends_with(url, "/") { url = url[0..url.len() - 1].clone() }
         let secure = std.text.starts_with(url, "https://")
@@ -80,11 +100,17 @@ pub fn Endpoint.read(spec: str, base_url: str) -> Endpoint needs { std.sys.Env }
         let key = std.sys.Env.var(v.key)
         if key is .Some(k) { if k.is_empty() { key = .None } }
         if v.needs_key && key is .None { fail BadModel { why: "no key: set ${v.key}" } }
-        return Endpoint { api: if name == "openai" { .Responses } else { .Chat }, vendor: name, model, base_url: url, key }
+        return Endpoint { api: v.api, vendor: name, model, base_url: url, key }
     }
     fail unknown(spec)
 }
 
 fn unknown(spec: str) -> BadModel {
-    BadModel { why: "unknown model \"$spec\"; write openai:NAME, openrouter:NAME, ollama:NAME, lmstudio:NAME, vllm:NAME or openai-compatible:NAME" }
+    BadModel { why: "unknown model \"$spec\"; write openai:NAME, anthropic:NAME, gemini:NAME, openrouter:NAME, deepseek:NAME, vercel:NAME, ollama:NAME, lmstudio:NAME, vllm:NAME or openai-compatible:NAME" }
+}
+
+/// The model of a vendor for who does not choose one, or nothing.
+pub fn usual_model(vendor: str) -> str {
+    for v in VENDORS { if v.name == vendor { return v.usual.clone() } }
+    ""
 }

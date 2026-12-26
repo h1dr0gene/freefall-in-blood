@@ -45,8 +45,8 @@ const SECOND: u64 = 1_000_000_000
 const TURN_SECONDS: u64 = 90
 const MAX_MESSAGE_BYTES: u64 = 32_000_000
 
-const INSTALL_HINT: str = "the Codex CLI was not found. Install it (https://developers.openai.com/codex), run `codex login` in a terminal, or set DESKMARSHAL_CODEX_BIN to its full path"
-const SIGN_IN_HINT: str = "Codex is not signed in. Run `codex login` in a terminal and choose Sign in with ChatGPT"
+const INSTALL_HINT: str = "ChatGPT is not connected yet. Choose ChatGPT in Settings, or in a terminal run: deskmarshal setup chatgpt"
+const SIGN_IN_HINT: str = "Codex is not signed in. Choose ChatGPT in Settings, or in a terminal run: deskmarshal setup chatgpt"
 
 /// A running Codex.
 pub struct Codex {
@@ -98,6 +98,7 @@ fn usual_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
     let node = "$home/.nvm/versions/node"
     for e in std.sys.Fs.list(node) catch { _ => [] } { out.push("$node/${e.name}/bin") }
     out.push("/Applications/Codex.app/Contents/Resources")
+    out.push("/Applications/ChatGPT.app/Contents/Resources")
     out
 }
 
@@ -126,6 +127,8 @@ fn find_codex(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
             return if (std.text.starts_with(given, "/") || on_windows()) && usable(given) { .Some(given.clone()) } else { .None }
         }
     }
+    let own = own_codex(home)
+    if usable(own) { return .Some(own) }
     if on_windows() {
         for path in windows_places() { if usable(path) { return .Some(path.clone()) } }
         return .None
@@ -281,10 +284,36 @@ fn lines_of(arguments: std.json.Value) -> Vec<str> {
     out
 }
 
+/// The Codex that `setup chatgpt` downloaded: one that this program was tried with.
+fn own_codex(home: str) -> str {
+    if on_windows() { "$home\\.deskmarshal\\codex\\codex.exe" } else { "$home/.deskmarshal/codex/codex" }
+}
+
 fn stopped() -> NoAnswer { NoAnswer { why: "Codex stopped" } }
 
 /// Start the user's Codex, and check that it is signed in and locked down.
 pub fn Codex.open(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
+    let c = Codex.start(model)?
+    let account = c.account() catch {
+        NoAnswer { why } => {
+            Codex.close(move c)
+            fail NoAnswer { why }
+        }
+    }
+    if account.is_null() {
+        Codex.close(move c)
+        fail NoAnswer { why: SIGN_IN_HINT.clone() }
+    }
+    c
+}
+
+/// Who is signed in, or `.Null`.
+fn Codex.account(mut c: Codex) -> std.json.Value needs { std.sys.Clock } fails { NoAnswer } {
+    value_at(c.request("account/read", object_of([]), 30)?, ["account"])
+}
+
+/// Start the user's Codex, locked down, signed in or not.
+fn Codex.start(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
     let home = std.sys.home_dir() ?? ""
     if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
     let .Some(codex) = find_codex(home) else { fail NoAnswer { why: INSTALL_HINT.clone() } }
@@ -341,8 +370,6 @@ fn Codex.greet(mut c: Codex, servers: [str]) needs { std.sys.Clock } fails { NoA
     let hello = std.json.decode<std.json.Value>(r#"{"clientInfo":{"name":"deskmarshal","title":"Deskmarshal","version":"0.1.0"},"capabilities":{"experimentalApi":true}}"#) catch { _ => .Null }
     let _ = c.request("initialize", hello, 30)?
     c.send(object_of([("method", text_value("initialized"))]))?
-    let account = c.request("account/read", object_of([]), 30)?
-    if value_at(account, ["account"]).is_null() { fail NoAnswer { why: SIGN_IN_HINT.clone() } }
     // Turned off is not enough: the running Codex must say so.
     let cursor: std.json.Value = .Null
     for _ in 0..50 {

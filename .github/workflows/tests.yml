@@ -40,6 +40,16 @@ jobs:
         run: |
           set -o pipefail
           tools/try_session.sh evidence/deskmarshal 2>&1 | tee evidence/session.log
+      - name: Every kind of model, with a pretend server
+        shell: bash
+        run: |
+          set -o pipefail
+          tools/try_models.sh evidence/deskmarshal 2>&1 | tee evidence/models.log
+      - name: The real services refuse a made-up key, and ChatGPT asks to sign in
+        shell: bash
+        run: |
+          set -o pipefail
+          tools/try_setup.sh evidence/deskmarshal 2>&1 | tee evidence/setup.log
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -122,6 +132,11 @@ jobs:
         run: |
           powershell -Command "Compress-Archive -Path desktop/dist/Deskmarshal -DestinationPath Deskmarshal-Windows.zip"
           tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal.exe
+      - name: The real services refuse a made-up key, and ChatGPT asks to sign in
+        if: runner.os == 'Windows'
+        run: |
+          set -o pipefail
+          tools/try_setup.sh desktop/dist/Deskmarshal/deskmarshal-brain.exe 2>&1 | tee evidence/setup.log
       - name: Without a sign-in, the real Codex is found and says so
         run: |
           # Where npm puts it on a user's Windows.
