@@ -439,7 +439,8 @@ struct VoiceLine: View {
     @ObservedObject private var voice = Voice.shared
 
     var body: some View {
-        content
+        // The stack is there also when it is empty, to hear of new words.
+        VStack(alignment: .leading, spacing: 0) { content }
             .fixedSize(horizontal: false, vertical: true)
             .onAppear(perform: take)
             .onChange(of: voice.heard) { take() }

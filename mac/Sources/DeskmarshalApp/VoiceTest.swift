@@ -27,7 +27,7 @@ enum VoiceTest {
         var isFull: Bool { false }
         func start(seconds: Int) throws { if VoiceTest.file.isEmpty { throw VoiceTrouble(why: "no_mic") } }
         /// Without the 44 bytes before the samples.
-        func finish() -> Data { ((try? Data(contentsOf: VoiceTest.sound(VoiceTest.file))) ?? Data()).dropFirst(44) + Data() }
+        func finish() -> Data { Data(((try? Data(contentsOf: VoiceTest.sound(VoiceTest.file))) ?? Data()).dropFirst(44)) }
     }
 
     private static func sound(_ name: String) -> URL { URL(fileURLWithPath: environment["VOICE_TEST_SOUNDS"] ?? "fixtures/voice").appendingPathComponent(name) }

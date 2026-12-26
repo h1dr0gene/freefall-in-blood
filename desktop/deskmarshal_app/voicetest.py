@@ -80,6 +80,12 @@ class VoiceTest(SelfTest):
             self.note("the sound: recorded voices, played into this system's default microphone")
         else:
             self.note("the sound: recorded voices, given to the app by a pretend microphone; the real microphone is NOT tested here")
+            try:
+                real = v.microphone(5, lambda: None)
+                self.pause(1)
+                self.note(f"this computer's own microphone opens, and gave {len(real.finish())} bytes in a second")
+            except voice.Trouble as e:
+                self.check("this computer has no microphone, and the real recorder says so", str(e) in ("no_mic", "no_recorder"), e)
             v.microphone = PretendMicrophone
         app.runner.poster.device.stopped = lambda: False
         app.front()
