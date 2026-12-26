@@ -27,14 +27,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/install_blood.sh
-      - name: Tests
+      - name: Tests, build and the command line
         run: |
-          blood pkg fetch
-          blood test --release --show-output
-      - name: Build
-        run: blood build --release -o freefall
+          mkdir -p evidence/cli
+          OUT="$PWD/evidence/cli" bash tests/cli.sh
       - name: A session and its automations, with a pretend model
-        run: tools/try_session.sh ./freefall
+        shell: bash
+        run: |
+          set -o pipefail
+          tools/try_session.sh evidence/freefall 2>&1 | tee evidence/session.log
+      - name: Seal the evidence
+        if: always()
+        run: tools/seal_evidence.sh evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-${{ matrix.os }}
+          path: evidence
   mac-app:
     name: Mac app
     runs-on: macos-15
@@ -54,6 +63,9 @@ jobs:
       - name: Try it on this Mac
         timeout-minutes: 5
         run: tools/try_mac_app.sh mac/build/Freefall.app evidence
+      - name: Seal the evidence
+        if: always()
+        run: tools/seal_evidence.sh evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
