@@ -1,0 +1,53 @@
+/// Pixels of the screenshot the model sees, and points of the real screen.
+///
+/// The model sees a smaller picture of one display. Input events want points of the whole desktop:
+/// the origin is the top left of the main display, y goes down, and another display is offset by
+/// its own origin, which can be negative.
+namespace freefall.act
+
+@derive(Copy)
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One screenshot, and the display it shows.
+@derive(Copy)
+pub struct Mapping {
+    pub shot_w: i64,
+    pub shot_h: i64,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub width_pt: f64,
+    pub height_pt: f64,
+}
+
+/// Python's `round(x, 1)`: the nearest decimal to the exact value, ties to even.
+fn round1(x: f64) -> f64 { std.num.parse_f64(std.text.fmt_f64_fixed_ties_even(x, 1)) ?? x }
+
+/// The centre of a pixel of the screenshot, as a place on the screen. A pixel outside the
+/// screenshot is moved to its edge.
+pub fn Mapping.to_global(m: Mapping, x: f64, y: f64) -> Place {
+    let px = std.f64.min(std.f64.max(x, 0.0), (m.shot_w - 1).to_f64())
+    let py = std.f64.min(std.f64.max(y, 0.0), (m.shot_h - 1).to_f64())
+    Place {
+        x: round1(m.origin_x + (px + 0.5) * m.width_pt / m.shot_w.to_f64()),
+        y: round1(m.origin_y + (py + 0.5) * m.height_pt / m.shot_h.to_f64()),
+    }
+}
+
+/// The pixel of the screenshot that shows a place, or `.None` when it is on another display.
+pub fn Mapping.to_shot(m: Mapping, x: f64, y: f64) -> Option<freefall.lines.Point> {
+    let lx = x - m.origin_x
+    let ly = y - m.origin_y
+    if !(lx >= 0.0 && lx < m.width_pt && ly >= 0.0 && ly < m.height_pt) { return .None }
+    .Some(freefall.lines.Point {
+        x: (lx * m.shot_w.to_f64() / m.width_pt).to_i64(),
+        y: (ly * m.shot_h.to_f64() / m.height_pt).to_i64(),
+    })
+}
+
+/// A distance in pixels of the screenshot, in points.
+pub fn Mapping.scale_delta(m: Mapping, dx: f64, dy: f64) -> Place {
+    Place { x: dx * m.width_pt / m.shot_w.to_f64(), y: dy * m.height_pt / m.shot_h.to_f64() }
+}

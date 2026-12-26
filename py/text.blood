@@ -26,6 +26,9 @@ pub fn is_space(c: u32) -> bool {
     in_ranges(SPACE, c)
 }
 
+/// Whether `c` is an accent or another mark that joins the letter before it.
+pub fn is_combining(c: u32) -> bool { in_ranges(COMBINING, c) }
+
 /// `c.isprintable()`.
 pub fn is_printable_char(c: u32) -> bool {
     if c < 127 { return c >= 32 }

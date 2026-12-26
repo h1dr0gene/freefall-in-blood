@@ -1,0 +1,325 @@
+/// A command as the mouse and keyboard events that carry it out. Nothing is sent from here: an app
+/// posts these events, and a dry run prints them.
+namespace freefall.act
+
+/// Pixels of the screenshot in one line of scrolling.
+const SCROLL_PX_PER_LINE: f64 = 40.0
+
+pub struct Event {
+    /// `mouse_move`, `mouse_down`, `mouse_up`, `mouse_drag`, `key_down`, `key_up`, `scroll`,
+    /// `unicode` or `sleep`.
+    pub kind: str,
+    /// `.None`: where the pointer already is.
+    pub at: Option<Place> = .None,
+    pub button: str = "left",
+    pub click_state: i64 = 1,
+    /// The key's name and its macOS key code.
+    pub key: Option<(str, u16)> = .None,
+    /// The modifier keys down during the event, as macOS flag bits.
+    pub flags: u64 = 0,
+    pub text: Option<str> = .None,
+    pub dx: i64 = 0,
+    pub dy: i64 = 0,
+    pub ms: i64 = 0,
+}
+
+/// The keys and the mouse button that earlier lines hold down.
+pub struct Held {
+    /// In the order they were pressed.
+    pub keys: Vec<str>,
+    pub button: Option<str>,
+}
+
+/// Why a command has no events.
+@derive(Copy, Eq)
+pub enum NoPlan {
+    /// It points at the screen, and there is no screenshot to point in.
+    NoMapping,
+    /// It lacks an argument, or names a key that does not exist.
+    Invalid,
+}
+
+pub struct CannotPlan { pub why: NoPlan }
+
+pub fn Held.new() -> Held { Held { keys: [], button: .None } }
+
+pub fn Held.flags(h: Held) -> u64 { freefall.lines.modifier_flags(h.keys) }
+
+/// The held mouse button. An empty name is not one, as in the original.
+pub fn Held.mouse(h: Held) -> Option<str> {
+    if h.button is .Some(b) {
+        if !b.is_empty() { return .Some(b.clone()) }
+    }
+    .None
+}
+
+pub fn Held.describe(h: Held) -> str {
+    let out: str = ""
+    for k in h.keys {
+        if !out.is_empty() { out.push(", ") }
+        out.push(k)
+    }
+    if h.mouse() is .Some(b) {
+        if !out.is_empty() { out.push(", ") }
+        out.push("mouse:$b")
+    }
+    if out.is_empty() { "none" } else { out }
+}
+
+fn pause(ms: i64) -> Event { Event { kind: "sleep", ms } }
+
+fn key_event(kind: str, key: str, flags: u64) -> Event fails { CannotPlan } {
+    let .Some(code) = freefall.lines.key_code(key) else { fail CannotPlan { why: .Invalid } }
+    Event { kind: kind.clone(), key: .Some((key.clone(), code)), flags }
+}
+
+fn number(a: freefall.lines.Args, key: str) -> f64 fails { CannotPlan } {
+    for e in a.items {
+        if e.key == key {
+            match e.value {
+                .Int(n) => return n.to_f64(),
+                .Json(v) => { if v.as_f64() is .Some(n) { return n } }
+                _ => {}
+            }
+        }
+    }
+    fail CannotPlan { why: .Invalid }
+}
+
+fn words(a: freefall.lines.Args, key: str) -> str fails { CannotPlan } {
+    for e in a.items {
+        if e.key == key && e.value is .Text(t) { return t.clone() }
+    }
+    fail CannotPlan { why: .Invalid }
+}
+
+fn button(a: freefall.lines.Args) -> str fails { CannotPlan } {
+    if a.has("button") { words(a, "button")? } else { "left" }
+}
+
+/// Lines of scrolling, as macOS counts them: negative is down. A small distance is still one line.
+fn scroll_lines(d: f64) -> i64 {
+    if d == 0.0 { return 0 }
+    let n = -freefall.py.round(d / SCROLL_PX_PER_LINE)
+    if n != 0 { return n }
+    if d > 0.0 { -1 } else { 1 }
+}
+
+/// The events of one command. `hold` and `release` change `held`.
+pub fn plan(verb: str, a: freefall.lines.Args, mapping: Option<Mapping>, mut held: Held) -> Vec<Event> fails { CannotPlan } {
+    match verb {
+        "move" | "click" | "double" | "scroll" | "drag" => {
+            let .Some(m) = mapping else { fail CannotPlan { why: .NoMapping } }
+            point(verb, a, m, held)?
+        }
+        "type" => {
+            let out: Vec<Event> = []
+            for t in type_chunks(words(a, "text")?, TYPE_CHUNK) {
+                out.push(Event { kind: "unicode", text: .Some(t.clone()), flags: held.flags() })
+            }
+            out
+        }
+        "press" => {
+            if !a.has("keys") { fail CannotPlan { why: .Invalid } }
+            press(a.texts("keys"), held.flags())?
+        }
+        "hold" => hold(a, mut held)?,
+        "release" => release(words(a, "key")?, mut held)?,
+        "wait" => [pause(number(a, "ms")?.to_i64())],
+        // say, done, note and the like send nothing.
+        _ => [],
+    }
+}
+
+fn point(verb: str, a: freefall.lines.Args, m: Mapping, held: Held) -> Vec<Event> fails { CannotPlan } {
+    let flags = held.flags()
+    if verb == "drag" { return drag(a, m, flags)? }
+    let p = m.to_global(number(a, "x")?, number(a, "y")?)
+    let go = Event { kind: "mouse_move", at: .Some(p), flags }
+    match verb {
+        "move" => {
+            // Moving with a button held is a drag.
+            if held.mouse() is .Some(b) { return [Event { kind: "mouse_drag", at: .Some(p), button: b, flags }] }
+            [go]
+        }
+        "scroll" => {
+            let dx = scroll_lines(number(a, "dx")?)
+            let dy = scroll_lines(number(a, "dy")?)
+            [go, Event { kind: "scroll", at: .Some(p), flags, dx, dy }]
+        }
+        _ => {
+            let b = button(a)?
+            let count = if verb == "double" { 2 } else if a.has("count") { a.int("count") } else { 1 }
+            let out: Vec<Event> = [go]
+            for n in 1..count + 1 {
+                out.push(Event { kind: "mouse_down", at: .Some(p), button: b.clone(), click_state: n, flags })
+                out.push(Event { kind: "mouse_up", at: .Some(p), button: b.clone(), click_state: n, flags })
+            }
+            out
+        }
+    }
+}
+
+fn drag(a: freefall.lines.Args, m: Mapping, flags: u64) -> Vec<Event> fails { CannotPlan } {
+    let p = m.to_global(number(a, "x1")?, number(a, "y1")?)
+    let q = m.to_global(number(a, "x2")?, number(a, "y2")?)
+    let out: Vec<Event> = [
+        Event { kind: "mouse_move", at: .Some(p), flags },
+        Event { kind: "mouse_down", at: .Some(p), flags },
+        pause(50),
+    ]
+    for i in 1..9 {
+        let t = i.to_f64()
+        let on_the_way = Place { x: p.x + (q.x - p.x) * t / 8.0, y: p.y + (q.y - p.y) * t / 8.0 }
+        out.push(Event { kind: "mouse_drag", at: .Some(on_the_way), flags })
+        out.push(pause(12))
+    }
+    out.push(Event { kind: "mouse_up", at: .Some(q), flags })
+    out
+}
+
+/// Modifiers down, each other key down and up, then the modifiers up in reverse.
+fn press(keys: [str], already: u64) -> Vec<Event> fails { CannotPlan } {
+    let out: Vec<Event> = []
+    let down = already
+    let modifiers: Vec<str> = []
+    for k in keys {
+        if freefall.lines.is_modifier(k) {
+            modifiers.push(k.clone())
+            down |= freefall.lines.modifier_flags([k.clone()])
+            out.push(key_event("key_down", k, down)?)
+        }
+    }
+    for k in keys {
+        if !freefall.lines.is_modifier(k) {
+            out.push(key_event("key_down", k, down)?)
+            out.push(key_event("key_up", k, down)?)
+        }
+    }
+    let left = modifiers.len()
+    while left > 0 {
+        left -= 1
+        down = (down & ~freefall.lines.modifier_flags([modifiers[left].clone()])) | already
+        out.push(key_event("key_up", modifiers[left], down)?)
+    }
+    out
+}
+
+fn hold(a: freefall.lines.Args, mut held: Held) -> Vec<Event> fails { CannotPlan } {
+    let key = words(a, "key")?
+    if key == "mouse" {
+        if held.mouse() is .Some(_) { return [] }
+        let b = button(a)?
+        held.button = .Some(b.clone())
+        return [Event { kind: "mouse_down", button: b, flags: held.flags() }]
+    }
+    for k in held.keys {
+        if k == key { return [] }
+    }
+    held.keys.push(key.clone())
+    [key_event("key_down", key, held.flags())?]
+}
+
+fn release(key: str, mut held: Held) -> Vec<Event> fails { CannotPlan } {
+    if key == "all" { return release_all(mut held)? }
+    if key == "mouse" {
+        let .Some(b) = held.mouse() else { return [] }
+        held.button = .None
+        return [Event { kind: "mouse_up", button: b, flags: held.flags() }]
+    }
+    let kept: Vec<str> = []
+    for k in held.keys {
+        if k != key { kept.push(k.clone()) }
+    }
+    if kept.len() == held.keys.len() { return [] }
+    held.keys = kept
+    [key_event("key_up", key, held.flags())?]
+}
+
+/// Let go of the mouse button and of every key, the newest first.
+pub fn release_all(mut held: Held) -> Vec<Event> fails { CannotPlan } {
+    let out: Vec<Event> = []
+    if held.mouse() is .Some(b) {
+        out.push(Event { kind: "mouse_up", button: b })
+        held.button = .None
+    }
+    while held.keys.len() > 0 {
+        let last = held.keys.len() - 1
+        let k = held.keys[last].clone()
+        held.keys.truncate(last)
+        out.push(key_event("key_up", k, held.flags())?)
+    }
+    out
+}
+
+fn fixed1(x: f64) -> str { std.text.fmt_f64_fixed_ties_even(x, 1) }
+
+fn place_text(p: Option<Place>) -> str {
+    if p is .Some(q) { return "${fixed1(q.x)},${fixed1(q.y)}" }
+    "cursor"
+}
+
+fn hex(n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out: str = ""
+    let left = n
+    while left > 0 || out.is_empty() {
+        let d = left % 16
+        out = "${digits[d..d + 1]}$out"
+        left = left / 16
+    }
+    out
+}
+
+/// The event as a dry run and a log print it. Typed text is given by its length only.
+pub fn Event.describe(e: Event) -> str {
+    let flags = if e.flags == 0 { "" } else { " flags=0x${hex(e.flags)}" }
+    match e.kind {
+        "mouse_move" => "mouse_move(${place_text(e.at)})$flags",
+        "mouse_down" | "mouse_up" | "mouse_drag" => {
+            let times = if e.click_state > 1 && e.kind != "mouse_drag" { " n=${e.click_state}" } else { "" }
+            "${e.kind}(${place_text(e.at)}) ${e.button}$times$flags"
+        }
+        "key_down" | "key_up" => {
+            let .Some(k) = e.key else { return e.kind.clone() }
+            let code = hex(k.1.to_u64())
+            let pad = if code.len() < 2 { "0" } else { "" }
+            "${e.kind}(${k.0}=0x$pad$code)$flags"
+        }
+        "scroll" => "scroll(${place_text(e.at)} dx=${e.dx} dy=${e.dy})",
+        "unicode" => {
+            let n = if e.text is .Some(t) { freefall.py.len(t) } else { 0 }
+            "unicode($n char${if n == 1 { "" } else { "s" }})"
+        }
+        _ => "sleep(${e.ms}ms)",
+    }
+}
+
+/// The event as an app reads it. What an event does not use is left out.
+pub fn Event.to_json(e: Event) -> std.json.Value {
+    let o = std.json.object()
+    o.push("kind", .Str { value: e.kind.clone() })
+    if e.at is .Some(p) {
+        o.push("x", std.json.Value.from_f64(p.x))
+        o.push("y", std.json.Value.from_f64(p.y))
+    }
+    match e.kind {
+        "mouse_down" | "mouse_up" | "mouse_drag" => {
+            o.push("button", .Str { value: e.button.clone() })
+            o.push("clicks", std.json.Value.from_i64(e.click_state))
+        }
+        "scroll" => {
+            o.push("dx", std.json.Value.from_i64(e.dx))
+            o.push("dy", std.json.Value.from_i64(e.dy))
+        }
+        "sleep" => o.push("ms", std.json.Value.from_i64(e.ms)),
+        _ => {}
+    }
+    if e.key is .Some(k) {
+        o.push("key", .Str { value: k.0.clone() })
+        o.push("code", std.json.Value.from_u64(k.1.to_u64()))
+    }
+    if e.text is .Some(t) { o.push("text", .Str { value: t.clone() }) }
+    if e.flags != 0 { o.push("flags", std.json.Value.from_u64(e.flags)) }
+    std.json.ObjectBuilder.finish(move o)
+}
