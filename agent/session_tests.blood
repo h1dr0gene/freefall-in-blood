@@ -1,0 +1,47 @@
+namespace freefall.agent
+
+fn outcomes(answers: Vec<Answer>) -> str {
+    let out: str = ""
+    for a in answers { out.push("${a.outcome} ${a.line}; ") }
+    out
+}
+
+test "lines are judged as they arrive, and the next turn knows them" {
+    let s = Session.new("say hello", 6, .Macos, .Pixels, 1440, 900)?
+    assert outcomes(s.hear("click 1 2\ntype \"su")) == "score click 1 2; "
+    assert outcomes(s.hear("do ls\"\n")) == "refuse type \"sudo ls\"; "
+    assert outcomes(s.end_turn(false)?) == ""
+    let told = s.context()
+    assert std.text.contains(told, "Confirmed commands: click 1 2\n")
+    assert std.text.contains(told, "refused type \"sudo ls\": dangerous shell text")
+    assert std.text.contains(told, "Turn 2 of 6.")
+    assert outcomes(s.hear("done \"ok\"\nclick 3 4\n")) == "run done \"ok\"; "
+    assert s.end == .Some(.Done)
+}
+
+test "a reply cut at its limit loses its unfinished line" {
+    let s = Session.new("x", 6, .Macos, .Pixels, 1440, 900)?
+    assert outcomes(s.hear("click 1 2\npress cmd")) == "score click 1 2; "
+    assert outcomes(s.end_turn(true)?) == ""
+    assert std.text.contains(s.context(), "cut at its length limit")
+}
+
+test "a model that only speaks is waiting for the user" {
+    let s = Session.new("x", 6, .Macos, .Pixels, 1440, 900)?
+    let _ = s.hear("say \"Which file?\"")
+    let _ = s.end_turn(false)?
+    assert s.end == .Some(.Waits)
+}
+
+test "prose alone does not end the task" {
+    let s = Session.new("x", 6, .Macos, .Pixels, 1440, 900)?
+    let _ = s.hear("I will click on the button.\n")
+    let _ = s.end_turn(false)?
+    assert s.end is .None
+    assert std.text.contains(s.context(), "no valid command lines")
+}
+
+test "grid points are judged on the screenshot" {
+    let s = Session.new("x", 6, .Macos, .Grid, 2000, 1000)?
+    assert outcomes(s.hear("click 500 500\n")) == "score click 1000 500 left; "
+}
