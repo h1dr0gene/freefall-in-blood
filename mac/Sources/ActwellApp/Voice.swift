@@ -168,11 +168,16 @@ final class VoiceReading {
 }
 
 /// Gets the model, checks it and unpacks it. What was already downloaded is kept for the next time.
+/// One installation at a time, whatever the app: each holds a lock, which the system lets go of when an
+/// app dies.
 final class VoiceDownload: NSObject, URLSessionDataDelegate {
     private let model: VoiceAnswer
     private let onProgress: (Double) -> Void
     private let onEnd: (String?) -> Void
+    private let isReady: () -> Bool
     private let folder, part: URL
+    private var held: Int32 = -1
+    private var tar: Process?
     private var session: URLSession?
     private var file: FileHandle?
     private var have = 0
@@ -182,10 +187,11 @@ final class VoiceDownload: NSObject, URLSessionDataDelegate {
     private let lock = NSLock()
 
     /// `onEnd` gets nothing when it worked, or a reason. Neither is called on the main thread.
-    init(_ model: VoiceAnswer, onProgress: @escaping (Double) -> Void, onEnd: @escaping (String?) -> Void) {
+    init(_ model: VoiceAnswer, onProgress: @escaping (Double) -> Void, onEnd: @escaping (String?) -> Void, isReady: @escaping () -> Bool = { VoiceAnswer.ask().ready == true }) {
         self.model = model
         self.onProgress = onProgress
         self.onEnd = onEnd
+        self.isReady = isReady
         folder = URL(fileURLWithPath: model.folder ?? "")
         part = folder.appendingPathExtension("part")
         super.init()
@@ -202,24 +208,46 @@ final class VoiceDownload: NSObject, URLSessionDataDelegate {
     func cancel() {
         lock.lock()
         cancelled = true
+        if let tar, tar.isRunning { tar.terminate() }
         lock.unlock()
         queue.addOperation { self.session?.invalidateAndCancel() }
     }
 
+    private func end(_ why: String?) {
+        if held >= 0 { close(held) }
+        held = -1
+        onEnd(why)
+    }
+
+    /// Wait for another installation, and show how far it is. No when the user cancelled.
+    private func takeLock() -> Bool {
+        held = open(folder.appendingPathExtension("lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        if held < 0 { return false }
+        while flock(held, LOCK_EX | LOCK_NB) != 0 {
+            if let there = try? FileManager.default.attributesOfItem(atPath: part.path)[.size] as? Int { onProgress(min(1, Double(there) / Double(model.bytes ?? 1))) }
+            usleep(200_000)
+            if isCancelled { return false }
+        }
+        return true
+    }
+
     private func begin() {
-        guard !isCancelled, let size = model.bytes, let address = model.url.flatMap(URL.init(string:)) else { return onEnd("failed") }
+        guard !isCancelled, let size = model.bytes, let address = model.url.flatMap(URL.init(string:)) else { return end("failed") }
         let top = folder.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: top, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard takeLock() else { return end("failed") }
+        // Another app may have done it since the user was asked.
+        if isReady() { return end(nil) }
         have = (try? FileManager.default.attributesOfItem(atPath: part.path)[.size] as? Int) ?? 0
         if have > size {
             try? FileManager.default.removeItem(at: part)
             have = 0
         }
         let free = (try? top.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
-        if free > 0 && free < Int64(1_300_000_000 - have) { return onEnd("no_room") }
+        if free > 0 && free < Int64(1_300_000_000 - have) { return end("no_room") }
         if have == size { return install() }
         if have == 0 { FileManager.default.createFile(atPath: part.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
-        guard let f = try? FileHandle(forWritingTo: part) else { return onEnd("failed") }
+        guard let f = try? FileHandle(forWritingTo: part) else { return end("failed") }
         _ = try? f.seekToEnd()
         file = f
         var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
@@ -249,39 +277,46 @@ final class VoiceDownload: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         try? file?.close()
         session.finishTasksAndInvalidate()
-        if have < model.bytes ?? 0 { return onEnd("no_network") }
+        if have < model.bytes ?? 0 { return end("no_network") }
         install()
     }
 
     private func install() {
         onProgress(1)
-        guard let f = try? FileHandle(forReadingFrom: part) else { return onEnd("failed") }
+        guard let f = try? FileHandle(forReadingFrom: part) else { return end("failed") }
+        defer { try? f.close() }
         var digest = SHA256()
         while !isCancelled, let piece = autoreleasepool(invoking: { try? f.read(upToCount: 1 << 20) }), !piece.isEmpty { digest.update(data: piece) }
-        try? f.close()
-        if isCancelled { return onEnd("failed") }
+        if isCancelled { return end("failed") }
         if digest.finalize().map({ String(format: "%02x", $0) }).joined() != model.sha256 {
             try? FileManager.default.removeItem(at: part)
-            return onEnd("bad_file")
+            return end("bad_file")
         }
         let files = FileManager.default
         let fresh = folder.appendingPathExtension("new")
         do {
             try? files.removeItem(at: fresh)
             try files.createDirectory(at: fresh, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            // From the file that is still open, so what is unpacked is what was checked.
+            try f.seek(toOffset: 0)
             let tar = Process()
             tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-            tar.arguments = ["-xjf", part.path, "-C", fresh.path, "--strip-components", "1"] + (model.files ?? []).map { "*/\($0)" }
+            tar.arguments = ["-xjf", "-", "-C", fresh.path, "--strip-components", "1"] + (model.files ?? []).map { "*/\($0)" }
+            tar.standardInput = f
             tar.standardOutput = FileHandle.nullDevice
             tar.standardError = FileHandle.nullDevice
-            try tar.run()
+            lock.lock()
+            let started = !cancelled && (try? tar.run()) != nil
+            if started { self.tar = tar }
+            lock.unlock()
+            guard started else { return end("failed") }
             tar.waitUntilExit()
-            if isCancelled || tar.terminationStatus != 0 { return onEnd("failed") }
+            if isCancelled || tar.terminationStatus != 0 { return end("failed") }
             try? files.removeItem(at: folder)
             try files.moveItem(at: fresh, to: folder)
             try? files.removeItem(at: part)
-            onEnd(nil)
-        } catch { onEnd("failed") }
+            end(nil)
+        } catch { end("failed") }
     }
 }
 

@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CryptoKit
 import SwiftUI
 
 /// `--voice-test FOLDER` checks the microphone button of the real app with recorded voices
@@ -136,6 +137,65 @@ enum VoiceTest {
         return p.terminationStatus == 0
     }
 
+    /// Several installations at once, of a small pretend model that is downloaded already: what follows the
+    /// download is where they could hurt each other.
+    @MainActor
+    private static func installations() async {
+        let files = FileManager.default
+        let top = files.temporaryDirectory.appendingPathComponent("actwell-voice-test-\(getpid())")
+        defer { try? files.removeItem(at: top) }
+        let source = top.appendingPathComponent("source/model"), place = top.appendingPathComponent("voice/model")
+        let data = Data((0..<(6 << 20)).map { _ in UInt8.random(in: 0...255) })
+        try? files.createDirectory(at: source, withIntermediateDirectories: true)
+        try? files.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: source.appendingPathComponent("a.onnx"))
+        let pack = top.appendingPathComponent("pack"), part = place.appendingPathExtension("part")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-cjf", pack.path, "-C", source.deletingLastPathComponent().path, "model"]
+        try? tar.run()
+        tar.waitUntilExit()
+        guard let packed = try? Data(contentsOf: pack) else { return check("the pretend model", false) }
+        var model = VoiceAnswer()
+        model.folder = place.path
+        model.url = "http://127.0.0.1:9/"
+        model.bytes = packed.count
+        model.sha256 = SHA256.hash(data: packed).map { String(format: "%02x", $0) }.joined()
+        model.files = ["a.onnx"]
+
+        var ends: [Int: String] = [:]
+        func install(_ n: Int) -> VoiceDownload {
+            VoiceDownload(model, onProgress: { _ in }, onEnd: { why in DispatchQueue.main.async { ends[n] = why ?? "" } }, isReady: { FileManager.default.fileExists(atPath: place.path) })
+        }
+        func isWhole() -> Bool {
+            (try? Data(contentsOf: place.appendingPathComponent("a.onnx"))) == data
+                && (try? files.contentsOfDirectory(atPath: place.deletingLastPathComponent().path).sorted()) == ["model", "model.lock"]
+        }
+        try? packed.write(to: part)
+        var jobs = [install(1), install(2)]
+        await until(60) { ends.count == 2 }
+        check("two apps that install at once get one whole model", isWhole() && ends == [1: "", 2: ""], "\(ends)")
+        var each: [Bool] = []
+        for wait in [0, 20, 50, 100, 300, 600] {
+            ends = [:]
+            try? files.removeItem(at: place)
+            try? packed.write(to: part)
+            jobs = [install(1)]
+            await pause(wait)
+            jobs[0].cancel()
+            jobs.append(install(2))
+            await until(60) { ends.count == 2 }
+            each.append(isWhole() && ends[2] == "")
+        }
+        check("cancelled while it is checked and unpacked, and asked again at once, it is whole", each.allSatisfy { $0 }, "\(each)")
+        ends = [:]
+        try? files.removeItem(at: place)
+        try? (packed.dropLast() + Data([packed.last! ^ 1])).write(to: part)
+        jobs = [install(1)]
+        await until(60) { ends.count == 1 }
+        check("a damaged file is thrown away, not unpacked", ends[1] == "bad_file" && !files.fileExists(atPath: place.path) && !files.fileExists(atPath: part.path), "\(ends)")
+    }
+
     /// The samples of a file of the test: without the 44 bytes before them.
     private static func samples(_ name: String) -> Data { Data(((try? Data(contentsOf: sound(name))) ?? Data()).dropFirst(44)) }
 
@@ -182,6 +242,8 @@ enum VoiceTest {
             await until(900) { voice.phase != .getting }
             check("the download goes on, is checked and installed", VoiceAnswer.ask().ready == true, "\(voice.note) \(Int(Date().timeIntervalSince(began))) s")
         }
+
+        await installations()
 
         for (name, words) in [("bonjour.wav", ["bloc", "bonjour"]), ("personne.wav", ["demandez", "pays"])] {
             let began = Date()

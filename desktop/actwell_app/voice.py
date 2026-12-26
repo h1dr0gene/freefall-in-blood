@@ -201,11 +201,56 @@ def private_folder(path: Path) -> None:
         folder.mkdir(mode=0o700, exist_ok=True)
 
 
-def download(model: dict, on_progress, cancelled) -> None:
+class InstallLock:
+    """One installation at a time, whatever the app or the thread. The system lets go of it when an app dies."""
+
+    def __init__(self, path: Path):
+        self.file = open(path, "ab")
+
+    def take(self) -> bool:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                self.file.seek(0)
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def close(self) -> None:
+        """Lets go too."""
+        self.file.close()
+
+
+def download(model: dict, on_progress, cancelled, is_ready=lambda: ask_brain().get("ready") is True) -> None:
     """Get the model, check it and unpack it. What was already downloaded is kept for the next time."""
     folder = Path(model["folder"])
     private_folder(folder.parent)
-    part, size = folder.with_suffix(".part"), model["bytes"]
+    part = folder.with_suffix(".part")
+    lock = InstallLock(folder.with_suffix(".lock"))
+    try:
+        while not lock.take():
+            # Another app does it, or an installation that was just cancelled ends: show how far it is.
+            try:
+                on_progress(min(1.0, part.stat().st_size / model["bytes"]))
+            except OSError:
+                pass
+            time.sleep(0.2)
+            if cancelled():
+                return
+        if not is_ready():
+            _install(model, folder, part, on_progress, cancelled)
+    finally:
+        lock.close()
+
+
+def _install(model: dict, folder: Path, part: Path, on_progress, cancelled) -> None:
+    size = model["bytes"]
     have = part.stat().st_size if part.exists() else 0
     if have > size:
         part.unlink()
@@ -232,26 +277,33 @@ def download(model: dict, on_progress, cancelled) -> None:
     if part.stat().st_size < size:
         raise Trouble("no_network")
     on_progress(1.0)
-    digest = hashlib.sha256()
-    with open(part, "rb") as f:
-        while piece := f.read(1 << 20):
+    fresh = folder.with_suffix(".new")
+    # The file stays open from the check to the end, so what is unpacked is what was checked.
+    with open(part, "rb") as whole:
+        digest = hashlib.sha256()
+        while piece := whole.read(1 << 20):
             if cancelled():
                 return
             digest.update(piece)
-    if digest.hexdigest() != model["sha256"]:
+        is_right = digest.hexdigest() == model["sha256"]
+        if is_right:
+            shutil.rmtree(fresh, ignore_errors=True)
+            fresh.mkdir(mode=0o700)
+            whole.seek(0)
+            with tarfile.open(fileobj=whole, mode="r|bz2") as pack:
+                for item in pack:
+                    name = item.name.rsplit("/", 1)[-1]
+                    if item.isreg() and name in model["files"]:
+                        with pack.extractfile(item) as source, open(fresh / name, "wb") as f:
+                            while piece := source.read(1 << 20):
+                                if cancelled():
+                                    return
+                                f.write(piece)
+    if not is_right:
         part.unlink()
         raise Trouble("bad_file")
-    fresh = folder.with_suffix(".new")
-    shutil.rmtree(fresh, ignore_errors=True)
-    fresh.mkdir(mode=0o700)
-    with tarfile.open(part, "r|bz2") as pack:
-        for item in pack:
-            if cancelled():
-                return
-            name = item.name.rsplit("/", 1)[-1]
-            if item.isreg() and name in model["files"]:
-                with pack.extractfile(item) as source, open(fresh / name, "wb") as f:
-                    shutil.copyfileobj(source, f, 1 << 20)
+    if cancelled():
+        return
     shutil.rmtree(folder, ignore_errors=True)
     fresh.rename(folder)
     part.unlink()

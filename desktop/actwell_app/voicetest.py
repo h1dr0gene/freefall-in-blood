@@ -6,10 +6,16 @@ With VOICE_TEST_PLAYER, a command that plays a file into the default microphone 
 tools/try_voice.sh), the sound goes through the real recorder of the system. Without it, a pretend
 microphone gives the file, and the report says so."""
 
+import hashlib
+import http.server
+import io
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 import traceback
@@ -58,7 +64,104 @@ def samples(name: str) -> bytes:
         return w.readframes(w.getnframes())
 
 
+class SlowServer(http.server.BaseHTTPRequestHandler):
+    """Gives `pack` from where it is asked, slowly, and notes each request."""
+
+    pack = b""
+    asked: list = []
+
+    def do_GET(self):
+        start = int(self.headers.get("Range", "bytes=0-")[6:-1])
+        self.asked.append(start)
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(len(self.pack) - start))
+        self.end_headers()
+        try:
+            for at in range(start, len(self.pack), 1 << 18):
+                self.wfile.write(self.pack[at : min(at + (1 << 18), len(self.pack))])
+                time.sleep(0.05)
+        except OSError:
+            pass  # The app cancelled.
+
+    def log_message(self, *_):
+        pass
+
+
 class VoiceTest(SelfTest):
+    def installations(self) -> None:
+        """Several at once, of a small pretend model."""
+        files = {"a.onnx": os.urandom(6 << 20), "tokens.txt": b"x" * 1000}
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:bz2") as pack:
+            for name, data in files.items():
+                item = tarfile.TarInfo("model/" + name)
+                item.size = len(data)
+                pack.addfile(item, io.BytesIO(data))
+        SlowServer.pack = packed.getvalue()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlowServer)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        top = Path(tempfile.mkdtemp())
+        folder = top / "voice" / "model"
+        model = {"folder": str(folder), "bytes": len(SlowServer.pack), "sha256": hashlib.sha256(SlowServer.pack).hexdigest(), "files": list(files), "url": f"http://127.0.0.1:{server.server_port}/"}
+
+        def whole() -> bool:
+            return folder.exists() and all((folder / n).exists() and (folder / n).read_bytes() == data for n, data in files.items())
+
+        def install(cancelled=lambda: False):
+            seen, end = [], []
+
+            def work():
+                try:
+                    voice.download(model, seen.append, cancelled, folder.exists)
+                    end.append("")
+                except Exception as e:
+                    end.append(repr(e))
+
+            job = threading.Thread(target=work, daemon=True)
+            job.start()
+            return job, seen, end
+
+        def clean() -> bool:
+            return sorted(f.name for f in folder.parent.iterdir()) == ["model", "model.lock"]
+
+        try:
+            jobs = [install(), install()]
+            self.until(lambda: not any(job.is_alive() for job, _, _ in jobs), 60)
+            ends = [end for _, _, end in jobs]
+            self.check("two apps that install at once get one whole model, downloaded once", whole() and clean() and ends == [[""], [""]] and SlowServer.asked == [0], f"{ends} {SlowServer.asked}")
+            # Cancelled in the middle, and asked again at once.
+            shutil.rmtree(folder)
+            SlowServer.asked.clear()
+            stop = threading.Event()
+            first = install(stop.is_set)
+            self.until(lambda: first[1] and first[1][-1] > 0.3, 20)
+            stop.set()
+            second = install()
+            self.until(lambda: not first[0].is_alive() and not second[0].is_alive(), 60)
+            self.check("an installation that is cancelled and asked again goes on, and is whole", whole() and clean() and second[2] == [""] and len(SlowServer.asked) == 2 and SlowServer.asked[1] > 0, f"{second[2]} {SlowServer.asked}")
+            # Cancelled at any time after the download.
+            whole_each_time = []
+            for wait in (0, 0.02, 0.05, 0.1, 0.3, 0.6):
+                shutil.rmtree(folder, ignore_errors=True)
+                folder.with_suffix(".part").write_bytes(SlowServer.pack)
+                stop = threading.Event()
+                first = install(stop.is_set)
+                time.sleep(wait)
+                stop.set()
+                second = install()
+                self.until(lambda: not first[0].is_alive() and not second[0].is_alive(), 60)
+                whole_each_time.append(whole() and clean() and second[2] == [""])
+            self.check("the same while it is checked and unpacked", all(whole_each_time), whole_each_time)
+            # A file that is not the right one.
+            shutil.rmtree(folder)
+            folder.with_suffix(".part").write_bytes(SlowServer.pack[:-1] + b"?")
+            job, _, end = install()
+            self.until(lambda: not job.is_alive(), 60)
+            self.check("a damaged file is thrown away, not unpacked", not folder.exists() and "bad_file" in end[0] and not folder.with_suffix(".part").exists(), end)
+        finally:
+            server.shutdown()
+            shutil.rmtree(top, ignore_errors=True)
+
     def button(self):
         return next(w for w in self.app.task.body.winfo_children()[1].winfo_children() if isinstance(w, voice.VoiceButton))
 
@@ -142,6 +245,8 @@ class VoiceTest(SelfTest):
             self.pause(0.3)
             self.until(lambda: v.phase != "getting", 900)
             self.check("the download goes on, is checked and installed", voice.ask_brain().get("ready") is True and not part.exists(), f"{v.note} {time.monotonic() - began:.0f} s")
+
+        self.installations()
 
         # Recorded voices: two made by a computer, one of a person.
         for name, words in (("bonjour.wav", ["bloc", "bonjour"]), ("personne.wav", ["demandez", "pays"])):
