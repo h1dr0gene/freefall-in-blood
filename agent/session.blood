@@ -14,9 +14,8 @@ pub struct Answer {
 pub fn judge(mut g: actwell.gate.Gate, mut t: Typed, p: actwell.lines.Parsed) -> Answer {
     let a = verdict_on(g, t, p)
     if a.outcome != "refuse" && p is .Command(c) {
-        let line = actwell.gate.Line.of(c)
-        t.note(g, line)
-        g.note_ran(line)
+        t.note(g, c)
+        g.note_ran(actwell.gate.Line.of(c))
     }
     a
 }
