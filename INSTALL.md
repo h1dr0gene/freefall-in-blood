@@ -6,6 +6,9 @@
 2. [Choose your AI](#choose-your-ai)
 3. [Try a first task](#try-a-first-task)
 
+This test version is not signed, so your computer cannot check who made it. Only use the download links on
+this page. You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
+
 ## Mac
 
 You need a Mac with an Apple chip (M1 or later) and macOS 15 or later. To check, open the Apple menu >
@@ -83,7 +86,8 @@ has checked yet.
 ## Try a first task
 
 1. In the **Task** tab, write something small, such as "Open the calculator."
-2. Leave "Ask me before each click and each text" checked.
+2. Leave "Ask me before each click and each text" checked. Without it, Deskmarshal can click a button such as
+   "Send" or "Delete" without asking.
 3. Click **Start**, and answer the questions at the top right of the screen.
 
 **Esc stops everything.**

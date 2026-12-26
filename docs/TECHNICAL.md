@@ -29,6 +29,21 @@ screenshots, post the events and show the windows. Everything is decided in Bloo
 
 **To install one, see [INSTALL.md](../INSTALL.md).**
 
+## Check a download
+
+The [test version](https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview) has one
+`SHA256SUMS` file per system. It names the commit that the app was built from and the run that tested it,
+and the `evidence` file beside it holds what the tests saw. Compare the code that this prints with the one
+for your file:
+
+```sh
+shasum -a 256 Deskmarshal-Mac.zip             # Mac
+sha256sum Deskmarshal-Linux.tar.gz            # Linux
+Get-FileHash Deskmarshal-Windows.zip          # Windows, in PowerShell
+```
+
+This shows that the file is the published one. It does not replace a signature.
+
 ## Build the Mac app
 
 You need a Mac with Apple Silicon and macOS 15 or later, Apple's command line tools
@@ -45,11 +60,12 @@ identity is a new app for macOS each time, so it asks again after each build.
 - **Models.** Choose one in Settings. With a ChatGPT subscription, install Codex, run `codex login`,
   and choose "ChatGPT subscription". Codex runs locked down: no shell, no apps, no MCP servers, a
   read-only sandbox. Deskmarshal never reads your sign-in.
-- **Questions.** Each click and each text asks first, unless you turn that off. What sends, deletes or
-  closes always asks. Dangerous commands are refused.
+- **Questions.** Each click and each text asks first, unless you turn that off. The risky shortcuts and
+  texts in `gate/` ask even then, and the dangerous commands in it are refused. A click has no such rule:
+  with the questions off, a click on "Send" or "Delete" runs.
 - **Stop.** Esc, or the button on the panel. Everything that is held down is released.
-- **Privacy.** Screenshots go to the model you chose. The windows of password managers and of Deskmarshal
-  are left out of them.
+- **Privacy.** Screenshots go to the model you chose. The windows of Deskmarshal and of the password managers
+  it knows (`Screen.swift`) are left out of them. Another one, or a password in a web page, is not.
 
 ## Build the Windows and Linux app
 

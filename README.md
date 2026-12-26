@@ -34,10 +34,12 @@ you the first time, because this test version is not signed yet. The guide shows
 
 - **This is a test version.** It has only been tested with a pretend AI so far. Start with something
   small, and stay in front of the screen.
-- **It asks before anything serious.** What sends, deletes or closes always asks you. Dangerous commands
-  are refused.
+- **Keep the questions on.** Deskmarshal refuses the dangerous commands it knows, and asks before the risky
+  shortcuts and texts it knows. It cannot tell what every button does: if you turn the questions off, it
+  can click "Send" or "Delete" without asking.
 - **Pictures of your screen go to the AI you choose.** With Ollama on your own computer, they stay there.
-  The windows of well-known password managers are hidden.
+  Deskmarshal tries to hide the windows of well-known password managers, but it does not know them all, nor
+  a password in a web page. Close what must stay private.
 - **Saved tasks keep what was typed.** Read them before you share them.
 - **You can only write to it for now.** It does not listen to your voice yet.
 

@@ -6,6 +6,10 @@
 2. [Choisis ton IA](#choisis-ton-ia)
 3. [Essaie une première tâche](#essaie-une-première-tâche)
 
+Cette version de test n'est pas signée : ton ordinateur ne peut pas vérifier qui l'a faite. Utilise
+seulement les liens de cette page. Tu peux aussi [vérifier le fichier](docs/TECHNICAL.md#check-a-download)
+avant de l'ouvrir (en anglais).
+
 ## Mac
 
 Il faut un Mac avec une puce Apple (M1 ou plus récent) et macOS 15 ou plus. Pour vérifier, ouvre le menu
@@ -87,7 +91,8 @@ qu'aucun expert n'a encore vérifié.
 ## Essaie une première tâche
 
 1. Dans l'onglet **Tâche**, écris quelque chose de simple, comme « Ouvre la calculatrice ».
-2. Laisse cochée la case « Me demander avant chaque clic et chaque texte ».
+2. Laisse cochée la case « Me demander avant chaque clic et chaque texte ». Sans elle, Deskmarshal peut
+   cliquer sur un bouton comme « Envoyer » ou « Supprimer » sans demander.
 3. Clique sur **Lancer**, et réponds aux questions en haut à droite de l'écran.
 
 **Échap arrête tout.**
