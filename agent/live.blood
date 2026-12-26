@@ -222,9 +222,8 @@ fn Live.ran(mut l: Live, c: actwell.lines.Command, again: [str]) {
         _ => {}
     }
     for k in again { l.session.gate.held.push(k.clone()) }
-    let line = actwell.gate.Line.of(c)
-    l.session.typed.note(l.session.gate, line)
-    l.session.gate.note_ran(line)
+    l.session.typed.note(l.session.gate, c)
+    l.session.gate.note_ran(actwell.gate.Line.of(c))
     l.session.progress.held = held_text(l.session.gate.held)
     l.session.progress.confirmed.push(c.as_written())
 }

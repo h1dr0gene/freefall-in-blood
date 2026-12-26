@@ -32,6 +32,11 @@ test "Return asks when the field holds more than the last text" {
     assert judged(.Linux, "type \"a\"\npress ctrl+v\npress return")? == "score score ask"
     assert judged(.Linux, "type \"a\"\ntype \"b\"\npress ctrl+j")? == "score score ask"
     assert judged(.Linux, "type \"a\"\ntype \"b\"\nhold return")? == "score score ask"
+    assert judged(.Linux, "type \"a\"\nclick 5 5 middle\npress return")? == "score score ask"
+    // Too long to remember whole: from then on, Return always asks.
+    let long: str = ""
+    for _ in 0..1100 { long.push(" ") }
+    assert judged(.Linux, "type \"$long\"\npress return\ntype \"$long\"\npress return\ntype \"x\"\npress return")? == "score score score ask score ask"
 }
 
 test "Shift and Delete ask on every PC" {

@@ -16,6 +16,8 @@ pub struct Typed {
     pieces: u64 = 0,
     /// Whether something was erased, pasted or typed elsewhere in the field since then.
     edited: bool = false,
+    /// Whether the beginning was forgotten, so that no text is known whole any more.
+    cut: bool = false,
 }
 
 /// The combinations that end a line in a terminal, besides Return.
@@ -91,7 +93,7 @@ fn Typed.check(t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) -> Optio
         }
     }
     let keys = keys_of(g, line)
-    if is_return(keys) && (t.pieces > 1 || t.edited) {
+    if is_return(keys) && (t.pieces > 1 || t.edited || t.cut) {
         return .Some(actwell.gate.Verdict { action: .Confirm, reason: RETURN_AFTER_PIECES_REASON.clone() })
     }
     // On Linux a model may mean the Delete key, which skips the trash with Shift.
@@ -108,7 +110,8 @@ fn Typed.check(t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) -> Optio
 }
 
 /// Remember a line that ran, before the gate notes what it holds.
-fn Typed.note(mut t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) {
+fn Typed.note(mut t: Typed, g: actwell.gate.Gate, c: actwell.lines.Command) {
+    let line = actwell.gate.Line.of(c)
     let more = added(g, line)
     let keys = keys_of(g, line)
     if is_return(keys) {
@@ -118,7 +121,8 @@ fn Typed.note(mut t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) {
     } else if !more.is_empty() {
         t.text.push(more)
         t.pieces += 1
-    } else if line.verb == "drag" {
+    } else if line.verb == "drag" || c.args.text("button") == "middle" {
+        // A middle click pastes on Linux.
         t.edited = true
     } else {
         for k in keys { if !is_modifier(k) { t.edited = true } }
@@ -129,5 +133,6 @@ fn Typed.note(mut t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) {
         let left: str = ""
         for i in from..cs.len() { left.push_scalar(cs[i]) }
         t.text = left
+        t.cut = true
     }
 }
