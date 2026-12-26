@@ -2,44 +2,34 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
+/// The whole window: on the first launch, only one question.
 struct MainView: View {
     @ObservedObject var runner: Runner
-    @State var tab = 0
+    @ObservedObject var choice: Choice
+    @StateObject private var connector: Connector
+    @State var tab: Int
+
+    init(runner: Runner, choice: Choice = .shared, connector: Connector? = nil, tab: Int = 0) {
+        self.runner = runner
+        self.choice = choice
+        _connector = StateObject(wrappedValue: connector ?? Connector(choice))
+        _tab = State(initialValue: tab)
+    }
 
     var body: some View {
-        TabView(selection: $tab) {
-            TaskView(runner: runner).tabItem { Label(t("Task", "Tâche"), systemImage: "sparkles") }.tag(0)
-            AutomationsView(runner: runner, showTask: { tab = 0 }).tabItem { Label(t("Automations", "Automatisations"), systemImage: "bolt") }.tag(1)
-            SettingsView().tabItem { Label(t("Settings", "Réglages"), systemImage: "gearshape") }.tag(2)
+        Group {
+            if choice.isReady { tabs } else { ConnectView(connector, welcome: true).padding(12) }
         }
         .padding(16)
-        .frame(minWidth: 560, minHeight: 480)
+        .frame(minWidth: 580, minHeight: 500)
     }
-}
 
-/// The chosen model, as the brain takes it.
-struct ModelChoice: DynamicProperty {
-    @AppStorage("provider") var provider = Provider.chatgpt
-    @AppStorage("model.chatgpt") var chatgpt = ""
-    @AppStorage("model.openai") var openai = ""
-    @AppStorage("model.ollama") var ollama = "qwen2.5vl:7b"
-    @AppStorage("model.openrouter") var openrouter = ""
-
-    var model: Binding<String> {
-        switch provider {
-        case .chatgpt: return $chatgpt
-        case .openai: return $openai
-        case .ollama: return $ollama
-        case .openrouter: return $openrouter
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            TaskView(runner: runner, choice: choice).tabItem { Label(t("Task", "Tâche"), systemImage: "sparkles") }.tag(0)
+            AutomationsView(runner: runner, choice: choice, showTask: { tab = 0 }).tabItem { Label(t("Automations", "Automatisations"), systemImage: "bolt") }.tag(1)
+            ConnectView(connector, welcome: false).padding(8).tabItem { Label(t("Settings", "Réglages"), systemImage: "gearshape") }.tag(2)
         }
-    }
-
-    func task(text: String = "", automation: String = "", allowRoutine: Bool) -> Runner.Task {
-        let name = model.wrappedValue.trimmingCharacters(in: .whitespaces)
-        var secrets: [String: String] = [:]
-        if let variable = provider.keyVariable { secrets[variable] = Keychain.read(variable) }
-        let spec = "\(provider.rawValue):\(name.isEmpty && provider == .chatgpt ? "default" : name)"
-        return Runner.Task(text: text, automation: automation, provider: spec, secrets: secrets, allowRoutine: allowRoutine)
     }
 }
 
@@ -64,8 +54,15 @@ struct Permissions: View {
                             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                             open("Privacy_Accessibility")
                         }
-                        Text(t("After allowing the screen, quit Deskmarshal and open it again.", "Après avoir autorisé l'écran, quitte Deskmarshal et rouvre-le."))
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(t("In the list that opens, turn on the switch next to Deskmarshal.", "Dans la liste qui s'ouvre, active l'interrupteur à côté de Deskmarshal."))
+                            .font(.callout).foregroundStyle(.secondary)
+                        if !screen {
+                            HStack {
+                                Text(t("Already turned on? macOS only sees it after a restart of the app.", "Déjà activé ? macOS ne le voit qu'après un redémarrage de l'app.")).font(.callout).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(t("Restart Deskmarshal", "Redémarrer Deskmarshal"), action: Self.restart)
+                            }
+                        }
                     }
                     .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -75,6 +72,15 @@ struct Permissions: View {
             screen = Screen.isAllowed
             input = AXIsProcessTrusted()
         }
+    }
+
+    /// Open the app again once this one has ended.
+    static func restart() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"", "sh", "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
+        guard (try? p.run()) != nil else { return }
+        NSApp.terminate(nil)
     }
 
     private func row(_ ok: Bool, _ title: String, _ allow: @escaping () -> Void) -> some View {
@@ -95,9 +101,12 @@ struct TaskView: View {
     @ObservedObject var runner: Runner
     @State private var text = ""
     @AppStorage("askEach") private var askEach = true
-    private var choice = ModelChoice()
+    private let choice: Choice
 
-    init(runner: Runner) { self.runner = runner }
+    init(runner: Runner, choice: Choice) {
+        self.runner = runner
+        self.choice = choice
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -108,14 +117,27 @@ struct TaskView: View {
         .padding(8)
     }
 
+    private static let examples = [
+        t("Open the Notes app and write my shopping list: bread, milk, eggs", "Ouvre Notes et écris ma liste de courses : pain, lait, œufs"),
+        t("Find tomorrow's weather for my town", "Trouve la météo de demain pour ma ville"),
+        t("Put the pictures of my desktop in a folder called Photos", "Range les images de mon bureau dans un dossier appelé Photos"),
+    ]
+
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?")).font(.title2.bold())
-            TextEditor(text: $text).font(.body).frame(height: 110).padding(4)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            HStack(alignment: .top) {
+                TextEditor(text: $text).font(.body).frame(height: 90).padding(4)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(t("For example:", "Par exemple :")).foregroundStyle(.secondary)
+                ForEach(Self.examples, id: \.self) { e in Button(e) { text = e }.buttonStyle(.link) }
+            }
+            .font(.callout)
             Toggle(t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), isOn: $askEach)
-            Text(t("What sends, deletes or closes always asks. Screenshots go to the model you chose in Settings. Esc stops everything.",
-                   "Ce qui envoie, supprime ou ferme demande toujours. Les captures d'écran vont au modèle choisi dans Réglages. Échap arrête tout."))
+            Text(t("Ticked, you approve each step. Unticked, Deskmarshal clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
+                   "Cochée, tu valides chaque étape. Décochée, Deskmarshal clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button(t("Start", "Lancer")) { runner.start(choice.task(text: text, allowRoutine: !askEach)) }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
@@ -225,10 +247,11 @@ struct AutomationsView: View {
     let showTask: () -> Void
     @State private var items: [BrainMessage.Automation] = []
     @State private var launching: BrainMessage.Automation?
-    private var choice = ModelChoice()
+    private let choice: Choice
 
-    init(runner: Runner, showTask: @escaping () -> Void) {
+    init(runner: Runner, choice: Choice, showTask: @escaping () -> Void) {
         self.runner = runner
+        self.choice = choice
         self.showTask = showTask
     }
 
@@ -266,8 +289,8 @@ struct AutomationsView: View {
             Button(t("Launch on its own", "Lancer en autonomie")) { launch(a, true) }
             Button(t("Launch, and ask me each time", "Lancer, et me demander à chaque fois")) { launch(a, false) }
         } message: { _ in
-            Text(t("On its own, it clicks and types without asking. What sends, deletes or closes still asks. Esc stops it.",
-                   "En autonomie, elle clique et tape sans demander. Ce qui envoie, supprime ou ferme demande quand même. Échap l'arrête."))
+            Text(t("On its own, it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Deskmarshal knows still ask. Esc stops it.",
+                   "En autonomie, elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Deskmarshal connaît demandent encore. Échap l'arrête."))
         }
     }
 
@@ -282,29 +305,4 @@ struct AutomationsView: View {
             DispatchQueue.main.async { items = found }
         }
     }
-}
-
-struct SettingsView: View {
-    private var choice = ModelChoice()
-    @State private var key = ""
-
-    var body: some View {
-        Form {
-            Picker(t("Model", "Modèle"), selection: choice.$provider) {
-                ForEach(Provider.allCases) { Text($0.title).tag($0) }
-            }
-            TextField(t("Model name", "Nom du modèle"), text: choice.model,
-                      prompt: Text(choice.provider == .chatgpt ? t("chosen by Codex", "choisi par Codex") : ""))
-            if let variable = choice.provider.keyVariable {
-                SecureField(t("Key", "Clé"), text: $key).onChange(of: key) { Keychain.write(variable, key) }
-                Text(t("Kept in your keychain.", "Gardée dans ton trousseau.")).font(.caption).foregroundStyle(.secondary)
-            }
-            Text(choice.provider.help).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .formStyle(.grouped)
-        .onAppear(perform: readKey)
-        .onChange(of: choice.provider) { readKey() }
-    }
-
-    private func readKey() { key = choice.provider.keyVariable.map(Keychain.read) ?? "" }
 }

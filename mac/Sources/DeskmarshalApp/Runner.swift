@@ -46,7 +46,7 @@ final class Runner: ObservableObject {
         var provider: String
         var baseURL = ""
         var secrets: [String: String] = [:]
-        /// Clicks and typing run without a question. What sends, deletes or closes still asks.
+        /// Clicks and typing run without a question. Risky shortcuts and texts that gate/ knows still ask.
         var allowRoutine = false
     }
 

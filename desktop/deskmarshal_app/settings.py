@@ -1,60 +1,74 @@
-"""What the user chose. Keys are never written to the disk."""
+"""What the user chose. Keys are in the `Vault`, not here."""
 
 import json
-import os
 from pathlib import Path
 
+from .vault import Vault
 from .words import t
 
 FILE = Path.home() / ".deskmarshal" / "app.json"
 
-# The models the window offers: name, title, the variable that holds the key.
-PROVIDERS = {
-    "chatgpt": (t("ChatGPT subscription (Codex)", "Abonnement ChatGPT (Codex)"), None),
-    "openai": (t("OpenAI, with a key", "OpenAI, avec une clé"), "OPENAI_API_KEY"),
-    "ollama": (t("Ollama, on this computer or another", "Ollama, sur cet ordinateur ou un autre"), None),
-    "openrouter": (t("OpenRouter, with a key", "OpenRouter, avec une clé"), "OPENROUTER_API_KEY"),
+# Those that need a key: their name for people, and the page that gives a key.
+WITH_KEY = {
+    "openai": ("OpenAI", "https://platform.openai.com/api-keys"),
+    "anthropic": ("Claude (Anthropic)", "https://platform.claude.com/settings/keys"),
+    "gemini": ("Gemini (Google)", "https://aistudio.google.com/apikey"),
+    "openrouter": ("OpenRouter", "https://openrouter.ai/settings/keys"),
+    "deepseek": ("DeepSeek", "https://platform.deepseek.com/api_keys"),
+    "vercel": ("Vercel AI Gateway", "https://vercel.com/ai-gateway"),
+}
+TITLES = {
+    **{k: title for k, (title, _) in WITH_KEY.items()},
+    "chatgpt": "ChatGPT",
+    "ollama": t("Free, on this computer (Ollama)", "Gratuit, sur cet ordinateur (Ollama)"),
+    "openai-compatible": t("Another server", "Un autre serveur"),
 }
 
 
-def help_for(provider: str) -> str:
-    if provider == "chatgpt":
-        return t("Uses the Codex that you installed, with your ChatGPT sign-in. Deskmarshal never sees your password. Leave the model empty to let Codex choose. If it says you are not signed in, run: codex login",
-                 "Utilise le Codex que tu as installé, avec ta connexion ChatGPT. Deskmarshal ne voit jamais ton mot de passe. Laisse le modèle vide pour laisser Codex choisir. S'il dit que tu n'es pas connecté, lance : codex login")
-    if provider == "ollama":
-        return t("Screenshots only go to this Ollama. Choose a model that reads pictures. Leave the address empty for this computer, or write http://ADDRESS:11434/v1.",
-                 "Les captures d'écran ne vont qu'à cet Ollama. Choisis un modèle qui lit les images. Laisse l'adresse vide pour cet ordinateur, ou écris http://ADRESSE:11434/v1.")
-    return t("Screenshots are sent to this service. The secure connection uses Blood's own code, which its authors call unaudited: use a key with a low spending limit. The key is forgotten when you quit.",
-             "Les captures d'écran sont envoyées à ce service. La connexion sécurisée utilise le code de Blood, que ses auteurs disent non audité : prends une clé avec une petite limite de dépense. La clé est oubliée quand tu quittes.")
-
-
 class Settings:
-    def __init__(self, file: Path = FILE):
-        self.file = file
-        self.provider, self.models, self.addresses, self.ask_each = "chatgpt", {"ollama": "qwen2.5vl:7b"}, {}, True
-        self.keys = {v: os.environ.get(v, "") for _, v in PROVIDERS.values() if v}
+    def __init__(self, file: Path = FILE, vault: Vault | None = None):
+        self.file, self.vault = file, vault or Vault()
+        self.provider, self.ask_each = "", True
+        # By provider: the chosen model, those to choose from, and an address of the user's own.
+        self.models, self.choices, self.addresses = {}, {}, {}
         try:
             kept = json.loads(file.read_text("utf-8"))
-            self.provider = kept["provider"] if kept["provider"] in PROVIDERS else "chatgpt"
-            self.models.update({k: str(v) for k, v in kept["models"].items()})
-            self.addresses.update({k: str(v) for k, v in kept["addresses"].items()})
+            self.provider = kept["provider"] if kept["provider"] in TITLES else ""
             self.ask_each = kept["ask_each"] is not False
+            self.models = {k: str(v) for k, v in kept["models"].items()}
+            self.addresses = {k: str(v) for k, v in kept["addresses"].items()}
+            self.choices = {k: [str(m) for m in v] for k, v in kept.get("choices", {}).items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
 
     def save(self) -> None:
+        kept = {"provider": self.provider, "ask_each": self.ask_each, "models": self.models, "addresses": self.addresses, "choices": self.choices}
         try:
             self.file.parent.mkdir(mode=0o700, exist_ok=True)
-            self.file.write_text(json.dumps({"provider": self.provider, "models": self.models, "addresses": self.addresses, "ask_each": self.ask_each}, indent=1), "utf-8")
+            self.file.write_text(json.dumps(kept, indent=1), "utf-8")
         except OSError:
             pass
 
+    @property
+    def ready(self) -> bool:
+        return bool(self.provider) and (self.provider not in WITH_KEY or bool(self.vault.read(self.provider)))
+
+    def connected(self, provider: str, model: str, choices: list, key: str = "", address: str = "") -> bool:
+        """Keep what `setup` found. Returns whether the key could be kept."""
+        self.provider, self.choices[provider] = provider, choices
+        # A model that the user chose before stays, if it is still there.
+        if self.models.get(provider) not in choices:
+            self.models[provider] = model
+        self.addresses[provider] = address
+        self.save()
+        return self.vault.write(provider, key) or not key
+
     def model(self) -> dict:
         """The chosen model, as a `Task` takes it."""
-        name = self.models.get(self.provider, "").strip()
-        variable = PROVIDERS[self.provider][1]
+        name = self.models.get(self.provider, "")
+        key = self.vault.read(self.provider)
         return {
             "provider": f"{self.provider}:{name or ('default' if self.provider == 'chatgpt' else '')}",
-            "base_url": self.addresses.get(self.provider, "").strip() if self.provider == "ollama" else "",
-            "secrets": {variable: self.keys.get(variable, "").strip()} if variable else {},
+            "base_url": self.addresses.get(self.provider, ""),
+            "secrets": {"DESKMARSHAL_KEY": key} if key else {},
         }

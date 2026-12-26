@@ -4,9 +4,10 @@
 ///     {"type":"progress","done":12,"all":127}      a download, in megabytes
 ///     {"type":"open","url":"https://..."}          the page to open in the user's browser
 ///     {"type":"ready","provider":"anthropic","model":"claude-haiku-5-5","models":["claude-haiku-5-5"]}
+///     {"type":"which"}                             `setup key` cannot tell whose key it is
 ///     {"type":"failed","text":"..."}
 ///
-/// It ends after `ready` or `failed`. Ending the program cancels what it does.
+/// It ends after `ready`, `which` or `failed`. Ending the program cancels what it does.
 namespace deskmarshal.model
 
 fn say(message: [(str, std.json.Value)]) needs { std.sys.Stdio } {
@@ -44,25 +45,34 @@ pub fn vendor_of(key: str) -> str {
     ""
 }
 
-/// Run one `setup`. `what` is `chatgpt`, `local`, `look`, or a vendor whose key is in its variable.
+/// Run one `setup`. `what` is `chatgpt`, `local`, `look`, a vendor, or `key` for the vendor
+/// that the key in DESKMARSHAL_KEY is from.
 pub fn setup(what: str, base_url: str)
     needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
 {
+    let vendor = what.clone()
+    if what == "key" {
+        vendor = vendor_of(std.sys.Env.var("DESKMARSHAL_KEY") ?? "")
+        if vendor.is_empty() {
+            say([("type", text("which"))])
+            return
+        }
+    }
     try {
         match what {
             "chatgpt" => connect_chatgpt()?,
             "local" => fetch_local(base_url)?,
             "look" => look(base_url),
             _ => {
-                let e = Endpoint.read("$what:-", base_url)?
+                let e = Endpoint.read("$vendor:-", base_url)?
                 let models = e.models()?
                 if models.len() == 0 { fail NoAnswer { why: "${host_of(e.base_url)} has no model that reads pictures" } }
                 let model = models[0].clone()
-                if what == "ollama" {
+                if vendor == "ollama" {
                     let .Some(sees) = first_that_sees(models) else { fail NoAnswer { why: "no model here reads pictures" } }
                     model = sees
                 }
-                ready(what, model, models)
+                ready(vendor, model, models)
             }
         }
     } catch {

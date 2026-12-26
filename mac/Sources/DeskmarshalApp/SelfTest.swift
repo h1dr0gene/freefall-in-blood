@@ -30,6 +30,7 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         Task { @MainActor in
             await pictures(folder)
+            await firstLaunch(folder)
             await stops(folder)
             await everything(runner, folder)
             note(failed ? "RESULT: failed" : "RESULT: passed")
@@ -123,7 +124,7 @@ enum SelfTest {
         window.makeKeyAndOrderFront(nil)
         await pause(300)
         runner.showsDeskmarshal = true
-        runner.start(Runner.Task(text: "say hello", provider: "vllm:friendly", baseURL: model))
+        runner.start(session ?? Runner.Task(text: "say hello", provider: "vllm:friendly", baseURL: model))
         var asked: [String] = []
         for _ in 0..<300 {
             await pause(100)
@@ -267,6 +268,64 @@ enum SelfTest {
         @objc func count() { n += 1 }
     }
 
+    // MARK: The first launch
+
+    /// Settings of its own, with nothing chosen.
+    private static let store = UserDefaults(suiteName: "io.github.h1dr0gene.deskmarshal.self-test")!
+    private static let keys = Keychain(service: "io.github.h1dr0gene.deskmarshal.self-test")
+
+    private static func forget() {
+        store.removePersistentDomain(forName: "io.github.h1dr0gene.deskmarshal.self-test")
+        for s in Service.all { _ = keys.write(s.id, "") }
+    }
+
+    /// One question, then a key that is refused, one that works, a free model and the sign-in page.
+    /// The same as in desktop/deskmarshal_app/selftest.py.
+    @MainActor
+    private static func firstLaunch(_ folder: URL) async {
+        forget()
+        defer { forget() }
+        let size = CGSize(width: 640, height: 600)
+        let choice = Choice(store: store, keys: keys)
+        check("the first launch asks which AI to use", !choice.isReady && Connector(choice).phase == .choose)
+        let phases: [(Connector.Phase, String)] = [
+            (.choose, "first-choose"), (.key, "first-key"), (.whose, "first-whose-key"), (.noOllama, "first-ollama"),
+            (.busy(done: 57, all: 121), "first-download"), (.browser(URL(string: "https://auth.openai.com/")!), "first-browser"),
+        ]
+        for (phase, name) in phases { await picture(MainView(runner: Runner(), choice: choice, connector: Connector(choice, showing: phase)), size, name, folder) }
+        guard let model = ProcessInfo.processInfo.environment["DESKMARSHAL_TEST_MODEL"] else { return note("the rest of the first launch is not checked: DESKMARSHAL_TEST_MODEL is not set") }
+
+        let c = Connector(choice)
+        c.openPage = { _ in }
+        c.run("anthropic", key: "wrong", address: model)
+        await until { !c.trouble.isEmpty }
+        check("a wrong key is refused in plain words", c.phase == .key && !c.trouble.contains("HTTP") && c.detail.contains("401") && !choice.isReady, c.detail)
+        await picture(MainView(runner: Runner(), choice: choice, connector: c), size, "first-wrong-key", folder)
+        c.run("key", key: "sk-nobody-knows", address: model)
+        await until { c.phase == .whose }
+        check("an unknown key: it asks whose it is", c.phase == .whose)
+        var steps = Set<Int>()
+        c.run("local", address: model)
+        for _ in 0..<400 where !choice.isReady {
+            if case .busy(let done, _) = c.phase { steps.insert(done) }
+            await pause(10)
+        }
+        check("a free model is downloaded, with a bar", steps.count > 2 && choice.provider == "ollama", "\(steps.count) steps")
+        c.run("key", key: "sk-ant-test", address: model)
+        await until { c.phase == .ready }
+        check("a key is enough: the service and the model are found", choice.provider == "anthropic" && choice.model == "claude-haiku-5-5", "\(choice.provider) \(choice.model)")
+        let again = Choice(store: store, keys: keys)
+        check("the next launch asks nothing", again.isReady && again.task(allowRoutine: false).secrets == ["DESKMARSHAL_KEY": "sk-ant-test"])
+        check("the key is not in the settings", !"\(store.dictionaryRepresentation())".contains("sk-ant-test"))
+        await picture(MainView(runner: Runner(), choice: choice, tab: 0), size, "app-task", folder)
+        await picture(MainView(runner: Runner(), choice: choice, tab: 2), size, "app-settings", folder)
+        choice.model = "friendly"
+        session = choice.task(text: "say hello", allowRoutine: false)
+    }
+
+    /// The task of the whole session, with the AI chosen above.
+    private static var session: Runner.Task?
+
     // MARK: Pictures of the app
 
     @MainActor
@@ -274,10 +333,11 @@ enum SelfTest {
         let act = BrainMessage(type: "act", outcome: "score", line: "click 412 230", events: [InputEvent(kind: "mouse_down", x: 1, y: 1)])
         let danger = BrainMessage(type: "act", outcome: "ask", line: "press cmd+q", reason: "quits or closes: cmd+q")
         let end = BrainMessage(type: "end", text: "", how: "done", suggest: "code", can_save: true, can_code: true)
-        await picture(MainView(runner: Runner()), CGSize(width: 620, height: 560), "app-task", folder)
-        await picture(MainView(runner: Runner(), tab: 1), CGSize(width: 620, height: 560), "app-automations", folder)
-        await picture(MainView(runner: Runner(), tab: 2), CGSize(width: 620, height: 560), "app-settings", folder)
-        await picture(MainView(runner: Runner(showing: .ended(end))), CGSize(width: 620, height: 620), "app-automate", folder)
+        forget()
+        let choice = Choice(store: store, keys: keys)
+        _ = choice.connected("chatgpt", model: "default", models: ["default"], key: "", address: "")
+        await picture(MainView(runner: Runner(), choice: choice, tab: 1), CGSize(width: 640, height: 600), "app-automations", folder)
+        await picture(MainView(runner: Runner(showing: .ended(end)), choice: choice), CGSize(width: 620, height: 620), "app-automate", folder)
         await picture(PanelView(runner: Runner(showing: .asking(act))), CGSize(width: 340, height: 170), "panel-click", folder)
         await picture(PanelView(runner: Runner(showing: .asking(danger))), CGSize(width: 340, height: 150), "panel-danger", folder)
     }

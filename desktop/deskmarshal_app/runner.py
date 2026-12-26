@@ -19,7 +19,7 @@ class Task:
     provider: str = ""
     base_url: str = ""
     secrets: dict = field(default_factory=dict)
-    # Clicks and typing run without a question. What sends, deletes or closes still asks.
+    # Clicks and typing run without a question. Risky shortcuts and texts that gate/ knows still ask.
     allow_routine: bool = False
 
 

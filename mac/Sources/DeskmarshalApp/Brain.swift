@@ -15,6 +15,11 @@ struct BrainMessage: Decodable {
     var events: [InputEvent]?
     var can_save, can_code: Bool?
     var automation: Automation?
+    // From `setup`.
+    var url, provider, model, local: String?
+    var models: [String]?
+    var done, all: Int?
+    var chatgpt: Bool?
 }
 
 /// The Blood program, inside the app.
@@ -48,7 +53,7 @@ enum Brain {
     }
 }
 
-/// A running `deskmarshal session`. Messages come on the main queue.
+/// A running `deskmarshal session` or `deskmarshal setup`. Messages come on the main queue.
 final class BrainProcess {
     private let process = Process()
     private let input = Pipe()
@@ -56,9 +61,9 @@ final class BrainProcess {
     private let writing = DispatchQueue(label: "deskmarshal.brain.write")
 
     /// `onEnd` runs once, after the last message.
-    func start(_ program: URL, secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
+    func start(_ program: URL, arguments: [String] = ["session"], secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
         process.executableURL = program
-        process.arguments = ["session"]
+        process.arguments = arguments
         process.environment = Brain.environment(secrets)
         process.standardInput = input
         process.standardOutput = output

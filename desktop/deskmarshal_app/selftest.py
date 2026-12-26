@@ -22,6 +22,8 @@ from .app import App, system
 from .poster import Poster
 from .runner import Runner, Task
 from .settings import Settings
+from .vault import Vault
+from .views import EXAMPLES
 from .words import t
 
 TYPED = "Bonjour é 漢 👍🏽 <a@b.c> {1}\nligne 2"
@@ -90,7 +92,9 @@ class Notebook:
 class SelfTest:
     def __init__(self, folder: Path):
         self.folder, self.report, self.failed = folder, [], False
-        self.app = App(Settings(folder / "no-settings.json"))
+        for old in ("settings.json", "keys.json"):
+            (folder / old).unlink(missing_ok=True)
+        self.app = App(Settings(folder / "settings.json", Vault("Deskmarshal self-test", folder / "keys.json")))
         self.app.keeps_window = True
 
     def note(self, line: str) -> None:
@@ -280,6 +284,61 @@ class SelfTest:
         got = [image.getpixel(p) for p in ((10, 10), (45, 45), (80, 80))]
         self.check("a password manager is painted black, where it shows", got == [(255,) * 3, (0,) * 3, (255,) * 3], got)
 
+    # The first launch
+
+    def first_launch(self) -> None:
+        """Nothing is chosen: one question, then a key that is refused, one that works, a free model and
+        the sign-in page."""
+        app, s, model = self.app, self.app.settings, os.environ.get("DESKMARSHAL_TEST_MODEL")
+        app.front()
+        app.root.geometry("+40+40")
+        self.pause(0.7)
+        self.check("the first launch asks only which AI to use", app.welcome is not None and not app.tabs.winfo_ismapped() and not s.ready)
+        self.grab("first-choose", app.root)
+        choice, opened = app.first_choice, []
+        app.open_outside = opened.append
+        self.check("everything fits in the window", choice.winfo_reqheight() <= choice.winfo_height(), f"{choice.winfo_reqheight()} of {choice.winfo_height()}")
+        choice.show("browser", "https://auth.openai.com/")
+        self.pause(0.4)
+        self.grab("first-browser", app.root)
+        choice.show("no-ollama")
+        self.pause(0.4)
+        self.grab("first-ollama", app.root)
+        if not model:
+            app.greeted()
+            return self.note("the rest of the first launch is not checked: DESKMARSHAL_TEST_MODEL is not set")
+        choice.run("anthropic", "wrong", model)
+        self.until(lambda: choice.trouble)
+        self.check("a wrong key is refused in plain words", choice.phase == "key" and "HTTP" not in choice.trouble and "401" in choice.detail and not s.ready, choice.detail)
+        self.pause(0.4)
+        self.grab("first-wrong-key", app.root)
+        choice.run("key", "sk-nobody-knows", model)
+        self.until(lambda: choice.phase == "whose")
+        self.pause(0.4)
+        self.grab("first-whose-key", app.root)
+        self.check("an unknown key: it asks whose it is", choice.phase == "whose", choice.phase)
+        # A download, then what the user chose is kept.
+        shown = []
+        choice.run("local", "", model)
+        self.until(lambda: choice.phase == "busy" and (shown.append(choice.count.cget("text")) or "1650" in shown[-1]))
+        self.pause(0.05)
+        self.grab("first-download", app.root)
+        self.until(lambda: app.welcome is None)
+        self.check("a free model is downloaded, with a bar", len(set(shown)) > 2 and s.provider == "ollama" and app.tabs.winfo_ismapped(), sorted(set(shown))[-1:])
+        choice = app.setup.connect
+        app.tabs.select(app.setup)
+        choice.show("choose")
+        self.pause(0.3)
+        choice.run("key", "sk-ant-test", model)
+        self.until(lambda: choice.phase == "ready")
+        self.check("a key is enough: the service and the model are found", (s.provider, s.models.get("anthropic")) == ("anthropic", "claude-haiku-5-5"), f"{s.provider} {s.models}")
+        again = Settings(s.file, s.vault)
+        self.check("the next launch asks nothing", again.ready and again.model()["secrets"] == {"DESKMARSHAL_KEY": "sk-ant-test"})
+        self.check("the key is not in the settings file", "sk-ant-test" not in s.file.read_text("utf-8"))
+        if sys.platform != "win32":
+            self.check("only this user can read the keys", s.vault.file.stat().st_mode & 0o777 == 0o600, oct(s.vault.file.stat().st_mode))
+        s.models["anthropic"] = "friendly"
+
     # Pictures of the app
 
     def pictures(self) -> None:
@@ -288,7 +347,10 @@ class SelfTest:
         app.root.geometry("+40+40")
         act = {"type": "act", "outcome": "score", "line": "click 412 230", "events": [{"kind": "mouse_down", "x": 900, "y": 420}]}
         danger = {"type": "act", "outcome": "ask", "line": "press alt+f4", "reason": "quits or closes: alt+f4"}
+        app.tabs.select(app.task)
+        app.task.fill(EXAMPLES[0])
         self.pause(0.7)
+        self.check("an example fills the field, ready to start", app.task.entry.get("1.0", "end").strip() == EXAMPLES[0])
         self.grab("app-task", app.root)
         app.tabs.select(app.setup)
         self.pause(0.5)
@@ -323,6 +385,7 @@ class SelfTest:
 
     def everything(self) -> None:
         app = self.app
+        self.first_launch()
         self.stops()
         self.rules()
         self.secrets()
@@ -438,7 +501,7 @@ class SelfTest:
         if not model:
             return self.note("no session: DESKMARSHAL_TEST_MODEL is not set")
         r = app.runner
-        r.start(Task(text="say hello", provider="vllm:friendly", base_url=model))
+        r.start(Task(text="say hello", **app.settings.model()))
         asked = []
         end = time.monotonic() + 60
         while time.monotonic() < end and r.phase != "ended":
@@ -495,6 +558,8 @@ def run(folder: str) -> int:
         test.everything()
     except Exception:
         test.check("the self-test itself", False, traceback.format_exc())
+    for vendor in ("anthropic", "ollama"):
+        test.app.settings.vault.write(vendor, "")
     test.note("RESULT: failed" if test.failed else "RESULT: passed")
     (path / "report.txt").write_text("\n".join(test.report) + "\n", "utf-8")
     test.app.quit()

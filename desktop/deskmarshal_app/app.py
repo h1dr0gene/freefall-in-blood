@@ -7,10 +7,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
+from . import views
+from .connect import Connect
 from .poster import Poster
 from .runner import Runner, Task
 from .settings import Settings
-from .views import AutomationsTab, Panel, SettingsTab, TaskTab, style
+from .views import AutomationsTab, Panel, SettingsTab, TaskTab, open_outside, style
 from .words import t
 
 if sys.platform == "win32":
@@ -40,19 +42,42 @@ class App:
         self.runner = Runner(self.jobs.put, Poster(system.Device()), self.shoot)
         self.panel = Panel(self.root, self.runner, system)
         self.panel.WIDE = round(360 * dots)
+        self.open_outside = open_outside
         self.tabs = ttk.Notebook(self.root)
         self.task = TaskTab(self.tabs, self)
         self.automations = AutomationsTab(self.tabs, self)
         self.setup = SettingsTab(self.tabs, self)
         for tab, title in ((self.task, t("Task", "Tâche")), (self.automations, t("Automations", "Automatisations")), (self.setup, t("Settings", "Réglages"))):
             self.tabs.add(tab, text=title)
-        self.tabs.pack(fill="both", expand=True)
+        self.welcome = None
+        if self.settings.ready:
+            self.tabs.pack(fill="both", expand=True)
+        else:
+            self.greet()
         self.tabs.bind("<<NotebookTabChanged>>", lambda _: self.tabs.index("current") == 1 and self.automations.reload())
         self.runner.on_change = self.changed
         self.runner.on_start = self.started
         self.runner.on_end = self.ended
         self.runner.on_posting = lambda on: system.click_through(self.panel, on)
         self._work()
+
+    def greet(self) -> None:
+        """The first launch: only one question on the window."""
+        self.welcome = ttk.Frame(self.root, padding=28)
+        self.welcome.pack(fill="both", expand=True)
+        choice = Connect(self.welcome, self, views, self.greeted, welcome=True)
+        choice.pack(fill="both", expand=True)
+        self.first_choice = choice
+        choice.look_around()
+
+    def greeted(self) -> None:
+        self.welcome.destroy()
+        self.welcome = None
+        self.setup.connect.show("ready")
+        self.tabs.pack(fill="both", expand=True)
+        self.tabs.select(self.task)
+        self.front()
+        self.task.entry.focus_set()
 
     def _work(self) -> None:
         """Run what other threads left for the window."""
@@ -116,6 +141,9 @@ class App:
 
     def quit(self) -> None:
         self.runner.shut_down()
+        for choice in (self.welcome and self.first_choice, self.setup.connect):
+            if choice:
+                choice.cancel()
         self.root.destroy()
 
 

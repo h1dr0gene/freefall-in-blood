@@ -9,14 +9,15 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from . import brain
+from .connect import Connect
 from .runner import Runner, Task
-from .settings import PROVIDERS, Settings, help_for
 from .words import t
 
 BACK, CARD, INK, SOFT, LINE, BLOOD, DARK_BLOOD, WARN = "#f6f4f2", "#ffffff", "#221d1b", "#6f6762", "#ddd7d2", "#b3261e", "#8f1d17", "#a85a00"
 FONT = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 MONO = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
 SIZE = 10
+TEXT = (FONT, SIZE)
 
 
 def style(root) -> None:
@@ -27,6 +28,8 @@ def style(root) -> None:
     s.configure("Head.TLabel", font=(FONT, SIZE + 1, "bold"))
     s.configure("Soft.TLabel", foreground=SOFT)
     s.configure("Warn.TLabel", foreground=WARN)
+    s.configure("Link.TLabel", foreground=BLOOD)
+    s.configure("TProgressbar", background=BLOOD, troughcolor=LINE)
     s.configure("Mono.TLabel", font=(MONO, SIZE))
     s.configure("Card.TFrame", background=CARD, relief="solid", borderwidth=1, bordercolor=LINE)
     for name in ("TLabel", "Head.TLabel", "Soft.TLabel", "Warn.TLabel", "TRadiobutton"):
@@ -60,6 +63,13 @@ def text_box(parent, height: int, mono: bool = False) -> tk.Text:
                    relief="solid", bd=0, highlightthickness=1, highlightbackground=LINE, highlightcolor=BLOOD, padx=10, pady=8, undo=not mono)
 
 
+EXAMPLES = [
+    t("Open the notes app and write my shopping list: bread, milk, eggs", "Ouvre le bloc-notes et écris ma liste de courses : pain, lait, œufs"),
+    t("Find tomorrow's weather for my town", "Trouve la météo de demain pour ma ville"),
+    t("Put the pictures of my desktop in a folder called Photos", "Range les images de mon bureau dans un dossier appelé Photos"),
+]
+
+
 class TaskTab(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, padding=20)
@@ -84,9 +94,20 @@ class TaskTab(ttk.Frame):
     def _form(self) -> None:
         b, settings = self.body, self.app.settings
         ttk.Label(b, text=t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?"), style="Title.TLabel").pack(anchor="w")
-        self.entry = text_box(b, 6)
+        row = ttk.Frame(b)
+        row.pack(fill="x", pady=(12, 6))
+        self.beside = ttk.Frame(row)  # For what else can fill the field, such as a voice.
+        self.beside.pack(side="right", anchor="n")
+        self.entry = text_box(row, 5)
         self.entry.insert("1.0", self.text)
-        self.entry.pack(fill="x", pady=(12, 12))
+        self.entry.pack(fill="x", expand=True)
+        examples = ttk.Frame(b)
+        examples.pack(fill="x", pady=(0, 12))
+        ttk.Label(examples, text=t("For example:", "Par exemple :"), style="Soft.TLabel").pack(anchor="w")
+        for text in EXAMPLES:
+            link = ttk.Label(examples, text=text, style="Link.TLabel", cursor="hand2")
+            link.bind("<Button-1>", lambda _, text=text: self.fill(text))
+            link.pack(anchor="w", pady=(2, 0))
         ask = tk.BooleanVar(self, settings.ask_each)
 
         def keep():
@@ -95,8 +116,8 @@ class TaskTab(ttk.Frame):
 
         ttk.Checkbutton(b, text=t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), variable=ask, command=keep).pack(anchor="w")
         self.ask = ask
-        wrapping(b, t("What sends, deletes or closes always asks. Screenshots go to the model you chose in Settings. Esc stops everything.",
-                      "Ce qui envoie, supprime ou ferme demande toujours. Les captures d'écran vont au modèle choisi dans Réglages. Échap arrête tout."), "Soft.TLabel").pack(fill="x", pady=(6, 14))
+        wrapping(b, t("Ticked, you approve each step. Unticked, Deskmarshal clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
+                      "Cochée, tu valides chaque étape. Décochée, Deskmarshal clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."), "Soft.TLabel").pack(fill="x", pady=(6, 14))
         why = self.app.system.why_not()
         go = ttk.Button(b, text=t("Start", "Lancer"), style="Main.TButton", command=self._start)
         go.pack(anchor="w")
@@ -106,9 +127,17 @@ class TaskTab(ttk.Frame):
         def ready(_=None):
             go.state(["!disabled" if self.entry.get("1.0", "end").strip() and not why else "disabled"])
 
+        self.ready = ready
         self.entry.bind("<KeyRelease>", ready)
         self.entry.bind("<Control-Return>", lambda _: (go.invoke(), "break")[1])
         ready()
+
+    def fill(self, text: str) -> None:
+        """Write the task for the user, who can still change it."""
+        self.entry.delete("1.0", "end")
+        self.entry.insert("1.0", text)
+        self.entry.focus_set()
+        self.ready()
 
     def _start(self) -> None:
         self.text = self.entry.get("1.0", "end").strip()
@@ -179,7 +208,7 @@ class TaskTab(ttk.Frame):
         row = ttk.Frame(b)
         row.pack(side="bottom", anchor="w", pady=(12, 0))
         ttk.Button(row, text=t("New task", "Nouvelle tâche"), style="Main.TButton", command=self._close).pack(side="left")
-        ttk.Button(row, text=t("Open the folder", "Ouvrir le dossier"), command=lambda: open_folder(m["automation"]["folder"])).pack(side="left", padx=10)
+        ttk.Button(row, text=t("Open the folder", "Ouvrir le dossier"), command=lambda: open_outside(m["automation"]["folder"])).pack(side="left", padx=10)
         box = text_box(b, 10, mono=True)
         box.insert("1.0", m.get("body", ""))
         box.configure(state="disabled")
@@ -191,16 +220,17 @@ class TaskTab(ttk.Frame):
         self.runner.dismiss()
 
 
-def open_folder(path: str) -> None:
+def open_outside(place: str) -> None:
+    """Open a folder or a web page with the user's own programs."""
     if sys.platform == "win32":
-        os.startfile(path)
+        os.startfile(place)
         return
     # A packed app changes the library path for itself, not for others.
     env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
     try:
-        subprocess.Popen(["xdg-open", path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["xdg-open", place], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
-        messagebox.showinfo("Deskmarshal", path)
+        messagebox.showinfo("Deskmarshal", place)
 
 
 class AutomationsTab(ttk.Frame):
@@ -234,7 +264,7 @@ class AutomationsTab(ttk.Frame):
             card.pack(fill="x", pady=(0, 8), padx=1)
             # The buttons first: a long name is cut, never they.
             ttk.Button(card, text=t("Delete", "Supprimer"), command=lambda a=a: self.delete(a)).pack(side="right")
-            ttk.Button(card, text=t("Open", "Ouvrir"), command=lambda a=a: open_folder(a["folder"])).pack(side="right", padx=8)
+            ttk.Button(card, text=t("Open", "Ouvrir"), command=lambda a=a: open_outside(a["folder"])).pack(side="right", padx=8)
             ttk.Button(card, text=t("Launch", "Lancer"), style="Main.TButton", command=lambda a=a: self.launch(a)).pack(side="right")
             ttk.Label(card, text=a["name"], style="Card.Head.TLabel").pack(anchor="w")
             ttk.Label(card, text=t("Blood script", "Script Blood") if a["kind"] == "code" else t("Skill for an agent", "Skill pour un agent"), style="Card.Soft.TLabel").pack(anchor="w")
@@ -242,8 +272,8 @@ class AutomationsTab(ttk.Frame):
     def launch(self, a: dict) -> None:
         if self.app.runner.busy or self.app.system.why_not():
             return
-        alone = messagebox.askyesnocancel(a["name"], t("Launch on its own?\n\nYes: it clicks and types without asking. What sends, deletes or closes still asks. Esc stops it.\nNo: it asks each time.",
-                                                       "Lancer en autonomie ?\n\nOui : elle clique et tape sans demander. Ce qui envoie, supprime ou ferme demande quand même. Échap l'arrête.\nNon : elle demande à chaque fois."))
+        alone = messagebox.askyesnocancel(a["name"], t("Launch on its own?\n\nYes: it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Deskmarshal knows still ask. Esc stops it.\nNo: it asks each time.",
+                                                       "Lancer en autonomie ?\n\nOui : elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Deskmarshal connaît demandent encore. Échap l'arrête.\nNon : elle demande à chaque fois."))
         if alone is not None:
             self.app.launch(Task(automation=a["slug"], allow_routine=alone, **self.app.settings.model()))
 
@@ -261,47 +291,9 @@ class AutomationsTab(ttk.Frame):
 class SettingsTab(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, padding=20)
-        self.settings = app.settings
-        ttk.Label(self, text=t("Settings", "Réglages"), style="Title.TLabel").pack(anchor="w", pady=(0, 14))
-        ttk.Label(self, text=t("Model", "Modèle"), style="Head.TLabel").pack(anchor="w", pady=(0, 4))
-        self.names = list(PROVIDERS)
-        self.choice = ttk.Combobox(self, state="readonly", values=[title for title, _ in PROVIDERS.values()], font=(FONT, SIZE))
-        self.choice.current(self.names.index(self.settings.provider))
-        self.choice.bind("<<ComboboxSelected>>", self._chosen)
-        self.choice.pack(fill="x")
-        self.more = ttk.Frame(self)
-        self._fields()
-
-    def _chosen(self, _) -> None:
-        self.choice.selection_clear()
-        self.settings.provider = self.names[self.choice.current()]
-        self.settings.save()
-        self._fields()
-
-    def _fields(self) -> None:
-        self.more.destroy()
-        self.more = ttk.Frame(self)
-        self.more.pack(fill="both", expand=True)
-        s, provider = self.settings, self.settings.provider
-        self._field(t("Model name", "Nom du modèle"), s.models, provider)
-        if provider == "ollama":
-            self._field(t("Address", "Adresse"), s.addresses, provider)
-        if PROVIDERS[provider][1]:
-            self._field(t("Key", "Clé"), s.keys, PROVIDERS[provider][1], show="•")
-        wrapping(self.more, help_for(provider), "Soft.TLabel").pack(fill="x", pady=(16, 0))
-
-    def _field(self, title: str, where: dict, name: str, **more) -> None:
-        ttk.Label(self.more, text=title, style="Head.TLabel").pack(anchor="w", pady=(14, 4))
-        entry = ttk.Entry(self.more, font=(FONT, SIZE), **more)
-        entry.insert(0, where.get(name, ""))
-        entry.pack(fill="x")
-
-        def keep(_):
-            where[name] = entry.get()
-            self.settings.save()
-
-        entry.bind("<KeyRelease>", keep)
-        entry.bind("<FocusOut>", keep)
+        ttk.Label(self, text=t("Settings", "Réglages"), style="Title.TLabel").pack(anchor="w", pady=(0, 10))
+        self.connect = Connect(self, app, sys.modules[__name__], lambda: None)
+        self.connect.pack(fill="both", expand=True)
 
 
 class Panel(tk.Toplevel):

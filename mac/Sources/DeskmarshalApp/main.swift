@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SelfTest.run(runner: runner, folder: folder)
             return
         }
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Deskmarshal"
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: MainView(runner: runner))

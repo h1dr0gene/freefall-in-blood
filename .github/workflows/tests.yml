@@ -80,10 +80,16 @@ jobs:
       - name: Build the app
         run: mac/bundle.sh
       - name: Pack the app
-        run: ditto -c -k --keepParent mac/build/Deskmarshal.app Deskmarshal-Mac.zip
-      - name: Try it on this Mac
-        timeout-minutes: 5
-        run: tools/try_mac_app.sh mac/build/Deskmarshal.app evidence
+        run: mac/package.sh
+      - name: Install it as a user does, and try it
+        timeout-minutes: 6
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/image" Deskmarshal-Mac.dmg
+          ls -l "$RUNNER_TEMP/image"
+          ditto "$RUNNER_TEMP/image/Deskmarshal.app" /Applications/Deskmarshal.app
+          hdiutil detach -quiet "$RUNNER_TEMP/image" || true
+          codesign --verify --strict /Applications/Deskmarshal.app
+          tools/try_mac_app.sh /Applications/Deskmarshal.app evidence
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -92,7 +98,7 @@ jobs:
         with:
           name: Mac-app
           path: |
-            Deskmarshal-Mac.zip
+            Deskmarshal-Mac.dmg
             evidence
   desktop-app:
     name: App for ${{ matrix.name }}
@@ -120,18 +126,29 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv binutils xvfb openbox
       - name: Build the app
         run: desktop/bundle.sh
-      - name: Try it on Linux
+      - name: Pack the app
+        run: |
+          if [ "$RUNNER_OS" = Windows ] && [ ! -e "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup --no-progress -y; fi
+          desktop/package.sh "0.1.$GITHUB_RUN_NUMBER"
+          ls -l Deskmarshal-*
+      - name: Install it as a user does on Linux, and try it
         if: runner.os == 'Linux'
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          tar -C desktop/dist -czf Deskmarshal-Linux.tar.gz Deskmarshal
-          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal'
-      - name: Try it on Windows
+          sudo apt-get install -y -qq ./Deskmarshal-Linux.deb desktop-file-utils
+          desktop-file-validate /usr/share/applications/deskmarshal.desktop
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence /opt/deskmarshal/Deskmarshal'
+      - name: Install it as a user does on Windows, and try it
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          powershell -Command "Compress-Archive -Path desktop/dist/Deskmarshal -DestinationPath Deskmarshal-Windows.zip"
-          tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal.exe
+          MSYS2_ARG_CONV_EXCL="*" ./Deskmarshal-Windows-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES
+          app="$(cygpath "$LOCALAPPDATA")/Programs/Deskmarshal"
+          ls "$app" "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Deskmarshal.lnk"
+          tools/try_desktop_app.sh evidence "$app/Deskmarshal.exe"
+          MSYS2_ARG_CONV_EXCL="*" "$app/unins000.exe" /VERYSILENT
+          for _ in $(seq 20); do [ -e "$app/Deskmarshal.exe" ] || break; sleep 1; done
+          [ ! -e "$app/Deskmarshal.exe" ]
       - name: The real services refuse a made-up key, and ChatGPT asks to sign in
         if: runner.os == 'Windows'
         run: |

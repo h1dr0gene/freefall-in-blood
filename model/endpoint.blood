@@ -97,9 +97,11 @@ pub fn Endpoint.read(spec: str, base_url: str) -> Endpoint needs { std.sys.Env }
         if !secure && !is_loopback(host_of(url)) {
             fail BadModel { why: "http:// is not encrypted, so it only works with a model on this computer; use https://" }
         }
-        let key = std.sys.Env.var(v.key)
+        // An app gives the key of the chosen model in one variable, whatever the vendor.
+        let key = std.sys.Env.var("DESKMARSHAL_KEY")
+        if key is .None { key = std.sys.Env.var(v.key) }
         if key is .Some(k) { if k.is_empty() { key = .None } }
-        if v.needs_key && key is .None { fail BadModel { why: "no key: set ${v.key}" } }
+        if v.needs_key && key is .None { fail BadModel { why: "there is no key for $name: choose your AI again in Settings, or set ${v.key}" } }
         return Endpoint { api: v.api, vendor: name, model, base_url: url, key }
     }
     fail unknown(spec)
