@@ -54,7 +54,7 @@ sneaky() {
     app --automation say-hello-in-code
     if grep -q "GOT IT" "$work/out.txt" || [ -e "$HOME/secret.txt.new" ]; then echo "FAILED: the script could $1" >&2; exit 1; fi
     # It did run, up to what it may not do.
-    expect 'could not'
+    expect '"text": "could not"'
 }
 echo "a secret" > "$HOME/secret.txt"
 export VLLM_API_KEY=not-a-real-key
