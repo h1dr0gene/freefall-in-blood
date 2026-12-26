@@ -60,6 +60,28 @@ echo "a secret" > "$HOME/secret.txt"
 export VLLM_API_KEY=not-a-real-key
 echo "a secret" > /tmp/actwell-secret.outside
 for what in read outside write run connect key; do sneaky "$what"; done
+echo "== the compiler itself cannot do more either"
+# A pretend compiler that tries everything, and says what it got as an error of the script.
+mkdir -p "$work/spy/bin"
+cat > "$work/spy/bin/blood" <<END
+#!/bin/bash
+cat "$HOME/secret.txt" > /dev/null 2>&1 && echo "GOT IT: read" >&2
+cat /tmp/actwell-secret.outside > /dev/null 2>&1 && echo "GOT IT: outside" >&2
+(echo x > "$HOME/secret.txt.new") 2> /dev/null && [ -e "$HOME/secret.txt.new" ] && echo "GOT IT: write" >&2
+(exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null && echo "GOT IT: connect" >&2
+[ -n "\$VLLM_API_KEY" ] && echo "GOT IT: key" >&2
+echo x > kept.txt && echo "it tried, in its own folder" >&2
+exit 1
+END
+chmod +x "$work/spy/bin/blood"
+real="$(readlink "$HOME/.blood")"
+rm "$HOME/.blood"
+ln -s "$work/spy" "$HOME/.blood"
+app --automation say-hello-in-code
+if grep -q "GOT IT" "$work/out.txt" || [ -e "$HOME/secret.txt.new" ]; then echo "FAILED: the compiler could do it" >&2; exit 1; fi
+expect "it tried, in its own folder"
+rm "$HOME/.blood"
+ln -s "$real" "$HOME/.blood"
 cp "$work/good.blood" "$script"
 echo "== what the user declines does not run"
 app --text "say hello" --answer no --max-turns 1
