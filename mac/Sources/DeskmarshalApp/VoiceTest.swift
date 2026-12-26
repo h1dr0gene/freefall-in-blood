@@ -188,8 +188,9 @@ enum VoiceTest {
         guard Screen.isAllowed, let address = environment["DESKMARSHAL_TEST_MODEL"] else { return note("not tested: a dictated task (no screen or no pretend model)") }
         // The app hides during a task. What the pretend model clicks and types lands in this window.
         let bounds = CGDisplayBounds(CGMainDisplayID())
-        let scale = max(1, max(bounds.width, bounds.height) / Screen.longestSide)
-        let below = NSPanel(contentRect: NSRect(x: 100.5 * scale - 60, y: bounds.height - 200.5 * scale - 150, width: 400, height: 220), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        let scale: CGFloat = max(1, max(bounds.width, bounds.height) / CGFloat(Screen.longestSide))
+        let corner = CGPoint(x: 100.5 * scale - 60, y: bounds.height - 200.5 * scale - 150)
+        let below = NSPanel(contentRect: NSRect(origin: corner, size: CGSize(width: 400, height: 220)), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         below.canHide = false
         below.hidesOnDeactivate = false
         below.level = .floating
