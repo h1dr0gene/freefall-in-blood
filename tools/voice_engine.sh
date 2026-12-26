@@ -4,7 +4,7 @@
 #
 #   tools/voice_engine.sh desktop/dist/App/voice
 #
-# Needs curl and unzip (both are in Git Bash on Windows).
+# Needs curl and Python 3.
 set -eu
 version=2.0.4
 out="$1"
@@ -33,9 +33,15 @@ get core "$core_sum"
 rm -rf "$out"
 mkdir -p "$out"
 # The program finds its library beside itself.
-case "$tag" in
-  win*) unzip -qj "$work/bin.zip" "*/sherpa-onnx-offline.exe" -d "$out" ;;
-  *) unzip -qj "$work/bin.zip" "*/sherpa-onnx-offline" -d "$out"; chmod +x "$out/sherpa-onnx-offline" ;;
-esac
-unzip -qj "$work/core.zip" "sherpa_onnx/lib/$lib" -d "$out"
+"$(command -v python3 || command -v python)" -I - "$work" "$out" "$lib" <<'END'
+import pathlib, sys, zipfile
+work, out, lib = sys.argv[1:]
+for pack, names in (("bin", ("sherpa-onnx-offline", "sherpa-onnx-offline.exe")), ("core", (lib,))):
+    with zipfile.ZipFile(f"{work}/{pack}.zip") as z:
+        for path in z.namelist():
+            name = path.rsplit("/", 1)[-1]
+            if name in names:
+                pathlib.Path(out, name).write_bytes(z.read(path))
+END
+chmod +x "$out"/sherpa-onnx-offline*
 ls -l "$out"
