@@ -1,4 +1,4 @@
-# Installer Deskmarshal
+# Installer Actwell
 
 [In English](INSTALL.md)
 
@@ -15,14 +15,14 @@ avant de l'ouvrir (en anglais).
 Il faut un Mac avec une puce Apple (M1 ou plus récent) et macOS 15 ou plus. Pour vérifier, ouvre le menu
 Pomme > **À propos de ce Mac**.
 
-1. [Télécharge Deskmarshal pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Deskmarshal-Mac.zip).
-2. Ouvre le fichier téléchargé, et glisse **Deskmarshal** dans ton dossier Applications.
-3. Ouvre Deskmarshal. Ton Mac le bloque, car Apple n'a pas vérifié cette version de test. Clique sur
+1. [Télécharge Actwell pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Mac.zip).
+2. Ouvre le fichier téléchargé, et glisse **Actwell** dans ton dossier Applications.
+3. Ouvre Actwell. Ton Mac le bloque, car Apple n'a pas vérifié cette version de test. Clique sur
    **Terminé**.
 4. Ouvre **Réglages Système > Confidentialité et sécurité**, descends, et clique sur **Ouvrir quand même**.
-5. Deskmarshal demande deux droits : voir l'écran, et utiliser la souris et le clavier. Clique sur
-   **Autoriser…** pour chacun, et active Deskmarshal dans la liste qui s'ouvre.
-6. Quitte Deskmarshal, puis rouvre-le.
+5. Actwell demande deux droits : voir l'écran, et utiliser la souris et le clavier. Clique sur
+   **Autoriser…** pour chacun, et active Actwell dans la liste qui s'ouvre.
+6. Quitte Actwell, puis rouvre-le.
 
 Ton Mac redemande ces droits à chaque nouvelle version.
 
@@ -30,13 +30,13 @@ Ton Mac redemande ces droits à chaque nouvelle version.
 
 Il faut Windows 10 ou 11.
 
-1. [Télécharge Deskmarshal pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Deskmarshal-Windows.zip).
+1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Windows.zip).
 2. Fais un clic droit sur le fichier téléchargé, et choisis **Extraire tout**.
-3. Dans le nouveau dossier, ouvre **Deskmarshal**, puis **Deskmarshal.exe**.
+3. Dans le nouveau dossier, ouvre **Actwell**, puis **Actwell.exe**.
 4. Si tu vois « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis sur
    **Exécuter quand même**.
 
-Deskmarshal ne peut pas cliquer dans une fenêtre ouverte en administrateur.
+Actwell ne peut pas cliquer dans une fenêtre ouverte en administrateur.
 
 ## Linux
 
@@ -47,16 +47,16 @@ marche directement.
 Ouvre un terminal, et colle ceci :
 
 ```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Deskmarshal-Linux.tar.gz
-tar xzf Deskmarshal-Linux.tar.gz
-Deskmarshal/install.sh
+curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.tar.gz
+tar xzf Actwell-Linux.tar.gz
+Actwell/install.sh
 ```
 
-Deskmarshal est maintenant dans ton menu des applications. Laisse le dossier `Deskmarshal` à sa place.
+Actwell est maintenant dans ton menu des applications. Laisse le dossier `Actwell` à sa place.
 
 ## Choisis ton IA
 
-Ouvre l'onglet **Réglages** de Deskmarshal, et choisis :
+Ouvre l'onglet **Réglages** de Actwell, et choisis :
 
 | | Ce que ça coûte | Où vont les images de ton écran |
 | --- | --- | --- |
@@ -66,32 +66,32 @@ Ouvre l'onglet **Réglages** de Deskmarshal, et choisis :
 
 ### Abonnement ChatGPT
 
-Deskmarshal passe par Codex, un outil gratuit d'OpenAI. Il ne voit jamais ton mot de passe.
+Actwell passe par Codex, un outil gratuit d'OpenAI. Il ne voit jamais ton mot de passe.
 
 1. Ouvre **Terminal** (Mac, Linux) ou **PowerShell** (Windows), et colle la ligne de ton ordinateur :
    - Mac ou Linux : `curl -fsSL https://chatgpt.com/codex/install.sh | sh`
    - Windows : `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`
 2. Ferme cette fenêtre, ouvres-en une autre, et tape `codex login`. Connecte-toi à ChatGPT dans la page
    qui s'ouvre.
-3. Dans Deskmarshal, choisis **Abonnement ChatGPT (Codex)**, et laisse le nom du modèle vide.
+3. Dans Actwell, choisis **Abonnement ChatGPT (Codex)**, et laisse le nom du modèle vide.
 
 ### Ollama
 
 1. Installe [Ollama](https://ollama.com/download).
 2. Ouvre **Terminal** (Mac, Linux) ou **PowerShell** (Windows), et colle `ollama pull qwen2.5vl:7b`. Le
    téléchargement fait environ 6 Go.
-3. Dans Deskmarshal, choisis **Ollama**, et écris `qwen2.5vl:7b` comme nom de modèle.
+3. Dans Actwell, choisis **Ollama**, et écris `qwen2.5vl:7b` comme nom de modèle.
 
 ### Clé OpenAI ou OpenRouter
 
-Choisis le service dans Deskmarshal, puis colle ta clé et écris le nom d'un modèle qui sait lire les
+Choisis le service dans Actwell, puis colle ta clé et écris le nom d'un modèle qui sait lire les
 images. Prends une clé avec une petite limite de dépense : la connexion sécurisée utilise du code récent
 qu'aucun expert n'a encore vérifié.
 
 ## Essaie une première tâche
 
 1. Dans l'onglet **Tâche**, écris quelque chose de simple, comme « Ouvre la calculatrice ».
-2. Laisse cochée la case « Me demander avant chaque clic et chaque texte ». Sans elle, Deskmarshal peut
+2. Laisse cochée la case « Me demander avant chaque clic et chaque texte ». Sans elle, Actwell peut
    cliquer sur un bouton comme « Envoyer » ou « Supprimer » sans demander.
 3. Clique sur **Lancer**, et réponds aux questions en haut à droite de l'écran.
 
