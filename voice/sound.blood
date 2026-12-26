@@ -1,7 +1,7 @@
 /// Voice: what the user says becomes the text of a task, on this computer.
 ///
-/// The window records the microphone and writes a file; everything else is decided here: whether the
-/// sound is worth reading, which program and which model read it, and what the text may hold. No sound
+/// The window records the microphone and hands the sound over; everything else is decided here: whether
+/// it is worth reading, which program and which model read it, and what the text may hold. No sound
 /// leaves the computer. The text is only shown in the task field: the user reads it and starts the
 /// task, which then goes through the same rules as one that was typed.
 namespace actwell.voice
@@ -10,6 +10,8 @@ namespace actwell.voice
 pub const RATE: u64 = 16_000
 /// Longer than this is not a task, and the model would need too much memory.
 pub const MAX_SECONDS: u64 = 120
+/// The largest WAV file worth taking.
+pub const MAX_BYTES: u64 = RATE * 2 * (MAX_SECONDS + 2)
 /// Shorter than this is a click by mistake.
 const MIN_MILLISECONDS: u64 = 300
 /// A microphone that works is never this quiet, out of 32768, even in a silent room.
@@ -28,6 +30,8 @@ pub enum Why {
     Silent,
     /// There is a sound, but no words.
     NoWords,
+    /// The user does not want it any more.
+    Cancelled,
     /// The program that reads speech is missing or failed.
     Failed,
 }
@@ -40,6 +44,7 @@ pub fn Why.name(w: Why) -> str {
         .Long => "long",
         .Silent => "silent",
         .NoWords => "no_words",
+        .Cancelled => "cancelled",
         .Failed => "failed",
     }
 }

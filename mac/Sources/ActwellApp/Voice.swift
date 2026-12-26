@@ -88,10 +88,10 @@ final class Microphone: SoundSource {
 
 // MARK: The model
 
-/// What `voice` and `voice hear` answer.
+/// What `voice`, `voice forget` and `voice hear` answer.
 struct VoiceAnswer: Decodable {
     var ready: Bool?
-    var folder, recording, url, sha256, text, why: String?
+    var folder, url, sha256, text, why: String?
     var bytes, max_seconds: Int?
     var files: [String]?
 
@@ -107,6 +107,59 @@ struct VoiceAnswer: Decodable {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return (try? JSONDecoder().decode(VoiceAnswer.self, from: data)) ?? VoiceAnswer(why: "failed")
+    }
+}
+
+/// The brain reads a sound (`voice hear`). It holds the sound and stops by itself when `cancel`, or the
+/// end of the app, closes its input.
+final class VoiceReading {
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private let lock = NSLock()
+    private var isCancelled = false
+
+    /// Give the sound, a WAV file, and wait for the answer. It has ended when this returns.
+    func answer(_ sound: Data) -> VoiceAnswer {
+        process.executableURL = Brain.executable
+        process.arguments = ["voice", "hear"]
+        process.environment = Brain.environment([:])
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        // A brain that ends while the app writes to it must not end the app.
+        signal(SIGPIPE, SIG_IGN)
+        lock.lock()
+        let started = !isCancelled && (try? process.run()) != nil
+        lock.unlock()
+        guard started else { return VoiceAnswer(why: "failed") }
+        let late = DispatchWorkItem { [process] in process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: late)
+        defer { late.cancel() }
+        // A piece at a time, so that `cancel` can come between.
+        let all = Data("\(sound.count)\n".utf8) + sound
+        var at = 0
+        while at < all.count {
+            let end = min(at + 32_768, all.count)
+            lock.lock()
+            let went = !isCancelled && (try? input.fileHandleForWriting.write(contentsOf: all[at..<end])) != nil
+            lock.unlock()
+            if !went { break }
+            at = end
+        }
+        // The brain ends after its answer.
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        cancel()
+        return (try? JSONDecoder().decode(VoiceAnswer.self, from: data)) ?? VoiceAnswer(why: "failed")
+    }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        if isCancelled { return }
+        isCancelled = true
+        try? input.fileHandleForWriting.close()
     }
 }
 
@@ -252,12 +305,13 @@ final class Voice: ObservableObject {
 
     private var source: SoundSource?
     private var download: VoiceDownload?
+    /// The sound that is being read, for `cancel`.
+    private(set) var reading: VoiceReading?
     private var monitors: [Any?] = []
     private var clock: Timer?
     /// Each use has its own number; what an old one still says is not heard.
     private var turn = 0
-    /// One recording at a time has the file.
-    private let work = DispatchQueue(label: "voice", qos: .userInitiated)
+    private let work = DispatchQueue(label: "voice", qos: .userInitiated, attributes: .concurrent)
 
     /// The microphone is on, or its sound is being read.
     var isOpen: Bool { phase == .recording || phase == .reading }
@@ -290,9 +344,11 @@ final class Voice: ObservableObject {
         }
     }
 
-    /// Esc, the Cancel button. The sound is thrown away.
+    /// Esc, the Cancel button, the end of the app. The sound is thrown away.
     func cancel() {
         turn += 1
+        reading?.cancel()
+        reading = nil
         _ = source?.finish()
         source = nil
         download?.cancel()
@@ -374,22 +430,18 @@ final class Voice: ObservableObject {
     }
 
     private func read() {
-        guard phase == .recording, let source, let place = model.recording else { return }
+        guard phase == .recording, let source else { return }
         self.source = nil
         show(.reading)
-        let mine = turn
+        // `cancel` stops it, also when it has not started.
+        let reading = VoiceReading()
+        self.reading = reading
         later({ () -> VoiceAnswer in
             // The end of the last word is still on its way.
             usleep(200_000)
-            let sound = source.finish()
-            // Cancelled meanwhile: nothing is written.
-            if DispatchQueue.main.sync(execute: { self.turn != mine }) { return VoiceAnswer(why: "failed") }
-            let files = FileManager.default
-            try? files.removeItem(atPath: place)
-            defer { try? files.removeItem(atPath: place) }
-            guard files.createFile(atPath: place, contents: Self.wav(sound), attributes: [.posixPermissions: 0o600]) else { return VoiceAnswer(why: "failed") }
-            return VoiceAnswer.ask("hear")
+            return reading.answer(Self.wav(source.finish()))
         }) { answer in
+            self.reading = nil
             if let text = answer.text {
                 self.show(.idle, t("Read it again, then start.", "Relis, puis lance."))
                 self.heard = text

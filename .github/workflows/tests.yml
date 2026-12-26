@@ -40,6 +40,11 @@ jobs:
         run: |
           mkdir -p evidence/cli
           OUT="$PWD/evidence/cli" bash tests/cli.sh
+      - name: A dictation that is cancelled, and two at once, with a pretend speech program
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tests/hear.py evidence/actwell 2>&1 | tee evidence/hear.log
       - name: A session and its automations, with a pretend model
         shell: bash
         run: |

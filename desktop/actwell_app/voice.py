@@ -4,6 +4,7 @@ leaves it. The same as mac/Sources/ActwellApp/Voice.swift."""
 
 import array
 import hashlib
+import io
 import json
 import os
 import select
@@ -144,6 +145,49 @@ def ask_brain(*more: str) -> dict:
         return {"why": "failed"}
 
 
+class Reading:
+    """The brain reads a sound (`voice hear`). It holds the sound and stops by itself when `cancel`, or the
+    end of the app, closes its input."""
+
+    def __init__(self, sound: bytes):
+        with io.BytesIO() as whole:
+            with wave.open(whole, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                w.writeframes(sound)
+            self.sound = whole.getvalue()
+        self.process = subprocess.Popen([brain.program(), "voice", "hear"], env=brain.environment({}), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **brain.HIDDEN)
+
+    def answer(self) -> dict:
+        late = threading.Timer(120, self.process.kill)
+        late.daemon = True
+        late.start()
+        try:
+            try:
+                self.process.stdin.write(b"%d\n" % len(self.sound) + self.sound)
+                self.process.stdin.flush()
+            except (OSError, ValueError):
+                pass  # Cancelled, or the brain is gone.
+            return json.loads(self.process.stdout.readline())
+        except ValueError:
+            return {"why": "failed"}
+        finally:
+            late.cancel()
+            self.cancel()
+
+    def cancel(self) -> None:
+        """Returns once the speech program has stopped and the sound is removed."""
+        try:
+            self.process.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+
 def private_folder(path: Path) -> None:
     for folder in (path.parent, path):
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -223,8 +267,9 @@ class Voice:
         self.mic = self.watch = None
         # Each use has its own; what an old one still says is not heard.
         self.turn = object()
-        # One recording at a time has the file.
-        self.file = threading.Lock()
+        # The sound that is being read, for `cancel`. The lock is for it and `turn` together.
+        self.reading = None
+        self.lock = threading.Lock()
 
     @property
     def is_open(self) -> bool:
@@ -275,8 +320,12 @@ class Voice:
             self._later(ask_brain, self._looked)
 
     def cancel(self) -> None:
-        """Esc, the Cancel button, or a task that starts. The sound is thrown away."""
-        self.turn = object()
+        """Esc, the Cancel button, a task that starts, or the end of the app. The sound is thrown away."""
+        with self.lock:
+            self.turn = object()
+            reading, self.reading = self.reading, None
+        if reading:
+            threading.Thread(target=reading.cancel, daemon=True).start()
         if self.mic:
             mic, self.mic = self.mic, None
             threading.Thread(target=mic.cancel, daemon=True).start()
@@ -327,21 +376,15 @@ class Voice:
 
         def work() -> dict:
             sound = mic.finish()
-            path = Path(self.model["recording"])
-            with self.file:
+            with self.lock:
                 if self.turn is not turn:
                     return {}
-                private_folder(path.parent)
-                path.unlink(missing_ok=True)
-                try:
-                    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f, wave.open(f, "wb") as w:
-                        w.setnchannels(1)
-                        w.setsampwidth(2)
-                        w.setframerate(RATE)
-                        w.writeframes(sound)
-                    return ask_brain("hear")
-                finally:
-                    path.unlink(missing_ok=True)
+                reading = self.reading = Reading(sound)
+            answer = reading.answer()
+            with self.lock:
+                if self.reading is reading:
+                    self.reading = None
+            return answer
 
         def then(answer: dict) -> None:
             if answer.get("text"):

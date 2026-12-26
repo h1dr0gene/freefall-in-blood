@@ -27,8 +27,7 @@ enum VoiceTest {
         var level: Double { 0.6 }
         var isFull: Bool { false }
         func start(seconds: Int) throws { if VoiceTest.file.isEmpty { throw VoiceTrouble(why: "no_mic") } }
-        /// Without the 44 bytes before the samples.
-        func finish() -> Data { Data(((try? Data(contentsOf: VoiceTest.sound(VoiceTest.file))) ?? Data()).dropFirst(44)) }
+        func finish() -> Data { VoiceTest.samples(VoiceTest.file) }
     }
 
     private static func sound(_ name: String) -> URL { URL(fileURLWithPath: environment["VOICE_TEST_SOUNDS"] ?? "fixtures/voice").appendingPathComponent(name) }
@@ -121,6 +120,25 @@ enum VoiceTest {
         return text.isEmpty ? "(\(voice.note))" : text
     }
 
+    /// The sounds on the disk.
+    private static func recordings(_ place: String) -> [String] {
+        let top = URL(fileURLWithPath: place).deletingLastPathComponent().path
+        return ((try? FileManager.default.contentsOfDirectory(atPath: top)) ?? []).filter { $0.hasPrefix("recording") }.sorted()
+    }
+
+    private static func speechProgramRuns() -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        p.arguments = ["-f", "voice/sherpa-onnx-offline"]
+        p.standardOutput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    /// The samples of a file of the test: without the 44 bytes before them.
+    private static func samples(_ name: String) -> Data { Data(((try? Data(contentsOf: sound(name))) ?? Data()).dropFirst(44)) }
+
     /// As from a keyboard: not marked as an event of the app.
     private static func pressEscape() {
         for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap) }
@@ -143,7 +161,7 @@ enum VoiceTest {
         picture(window, "voice-button", folder)
 
         let model = VoiceAnswer.ask()
-        guard let place = model.folder, let recording = model.recording else { return check("the brain knows the model", false, model.why ?? "") }
+        guard let place = model.folder else { return check("the brain knows the model", false, model.why ?? "") }
         if model.ready == true { note("not tested: the download (the model was here already)") } else {
             voice.press()
             await until(10) { voice.phase == .offer }
@@ -171,11 +189,23 @@ enum VoiceTest {
             check("\(name) becomes text", words.allSatisfy { text.lowercased().contains($0) }, "\(text) / \(Int(Date().timeIntervalSince(began) * 10)) tenths of a second with the sound")
         }
         picture(window, "voice-text", folder)
-        check("no sound is left on the disk", !FileManager.default.fileExists(atPath: recording))
+        check("no sound is left on the disk", recordings(place).isEmpty)
 
-        FileManager.default.createFile(atPath: recording, contents: Data("RIFF".utf8))
+        // As from two apps at once, while a third one starts.
+        let two = ["bonjour.wav", "personne.wav"].map { name in
+            Task.detached { VoiceReading().answer(Voice.wav(samples(name))).text ?? "" }
+        }
+        await until(10) { recordings(place).count == 2 }
+        let files = recordings(place)
         _ = VoiceAnswer.ask("forget")
-        check("what a crash left is removed at the next start", !FileManager.default.fileExists(atPath: recording))
+        check("two readings at once have a file each, and an app that starts removes neither", files.count == 2 && recordings(place) == files, files.joined(separator: ", "))
+        let first = await two[0].value, second = await two[1].value
+        check("both are read", first.lowercased().contains("bloc") && second.lowercased().contains("pays") && recordings(place).isEmpty, "\(first) / \(second)")
+
+        let left = URL(fileURLWithPath: place).deletingLastPathComponent().appendingPathComponent("recording-1-1.wav")
+        try? Data("RIFF".utf8).write(to: left)
+        _ = VoiceAnswer.ask("forget")
+        check("what a crash left is removed at the next start", recordings(place).isEmpty)
 
         guard CGPreflightPostEventAccess() else { return note("not allowed: the Esc key and a whole task") }
         for what in ["listening", "reading"] {
@@ -185,16 +215,21 @@ enum VoiceTest {
             await until(15) { voice.phase == .recording }
             await speak("bonjour.wav")
             if what == "listening" { picture(window, "voice-listening", folder) } else {
+                // Not before the speech program has the sound.
                 voice.press()
-                await pause(100)
+                check("the speech program runs", await until(20) { voice.reading != nil && !recordings(place).isEmpty && speechProgramRuns() })
             }
+            let began = Date()
             pressEscape()
-            await pause(600)
-            let stopped = voice.phase == .idle
+            let stopped = await until(2) { voice.phase == .idle && voice.reading == nil }
+            let gone = await until(5) { recordings(place).isEmpty && !speechProgramRuns() }
+            let took = Int(Date().timeIntervalSince(began) * 1000)
             await pause(5000)
             let text = field(window.contentView)?.string ?? "no field"
-            check("Esc while \(what) throws the sound away", stopped && text.isEmpty && !FileManager.default.fileExists(atPath: recording), text)
+            check("Esc while \(what) stops everything and throws the sound away", stopped && gone && text.isEmpty && recordings(place).isEmpty, "\(text) \(took) ms")
         }
+        let next = await dictate("bonjour.wav", window)
+        check("the next dictation works", next.lowercased().contains("bloc"), next)
 
         guard Screen.isAllowed, let address = environment["ACTWELL_TEST_MODEL"] else { return note("not tested: a dictated task (no screen or no pretend model)") }
         // The app hides during a task. What the pretend model clicks and types lands in this window.

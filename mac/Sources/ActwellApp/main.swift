@@ -38,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) { runner.shutDown() }
+    func applicationWillTerminate(_ notification: Notification) {
+        Voice.shared.cancel()
+        runner.shutDown()
+    }
 
     private func show() {
         NSApp.activate()

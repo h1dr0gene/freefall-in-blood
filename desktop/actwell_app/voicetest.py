@@ -9,12 +9,14 @@ microphone gives the file, and the report says so."""
 import os
 import shlex
 import subprocess
+import sys
+import threading
 import time
 import traceback
 import wave
 from pathlib import Path
 
-from . import voice
+from . import brain, voice
 from .selftest import SelfTest
 
 SOUNDS = Path(os.environ.get("VOICE_TEST_SOUNDS", "fixtures/voice"))
@@ -24,13 +26,14 @@ class PretendMicrophone(voice.Microphone):
     """Gives a file, as fast as it can."""
 
     sound_file = ""
+    times = 1
 
     def __init__(self, seconds, on_full):
         super().__init__(seconds, on_full)
         if not self.sound_file:
             raise voice.Trouble("no_mic")
         with wave.open(str(SOUNDS / self.sound_file)) as w:
-            self.whole = w.readframes(w.getnframes())
+            self.whole = w.readframes(w.getnframes()) * self.times
         self.heard(self.whole[:32000])
 
     def finish(self) -> bytes:
@@ -38,6 +41,21 @@ class PretendMicrophone(voice.Microphone):
 
     def cancel(self) -> None:
         self.over.set()
+
+
+def recordings() -> list:
+    return [f.name for f in Path(voice.ask_brain()["folder"]).parent.glob("recording*")]
+
+
+def speech_program_runs() -> bool:
+    if sys.platform == "win32":
+        return b"sherpa-onnx-offline" in subprocess.run(["tasklist", "/FI", "IMAGENAME eq sherpa-onnx-offline.exe"], capture_output=True, **brain.HIDDEN).stdout
+    return subprocess.run(["pgrep", "-f", "voice/sherpa-onnx-offline"], capture_output=True).returncode == 0
+
+
+def samples(name: str) -> bytes:
+    with wave.open(str(SOUNDS / name)) as w:
+        return w.readframes(w.getnframes())
 
 
 class VoiceTest(SelfTest):
@@ -131,12 +149,24 @@ class VoiceTest(SelfTest):
             text = self.dictate(name)
             self.check(f"{name} becomes text", all(w in text.lower() for w in words), f"{text} / {time.monotonic() - began:.1f} s with the sound")
         self.grab("voice-text", app.root)
-        self.check("no sound is left on the disk", not Path(v.model["recording"]).exists())
+        self.check("no sound is left on the disk", not recordings(), recordings())
 
-        left = Path(v.model["recording"])
-        left.write_bytes(b"RIFF")
+        # As from two apps at once, while a third one starts.
+        two = {name: voice.Reading(samples(name)) for name in ("bonjour.wav", "personne.wav")}
+        heard: dict = {}
+        jobs = [threading.Thread(target=lambda n=name, r=reading: heard.update({n: r.answer().get("text", "")})) for name, reading in two.items()]
+        for job in jobs:
+            job.start()
+        self.until(lambda: len(recordings()) == 2, 10)
+        files = recordings()
         voice.ask_brain("forget")
-        self.check("what a crash left is removed at the next start", not left.exists())
+        self.check("two readings at once have a file each, and an app that starts removes neither", len(files) == 2 and recordings() == files, files)
+        self.until(lambda: len(heard) == 2, 90)
+        self.check("both are read", "bloc" in heard.get("bonjour.wav", "").lower() and "pays" in heard.get("personne.wav", "").lower() and not recordings(), heard)
+
+        (folder.parent / "recording-1-1.wav").write_bytes(b"RIFF")
+        voice.ask_brain("forget")
+        self.check("what a crash left is removed at the next start", not recordings(), recordings())
 
         # The words go where the cursor is.
         entry = app.task.entry
@@ -149,6 +179,7 @@ class VoiceTest(SelfTest):
         # Esc throws the sound away, also from another app.
         for what in ("listening", "reading"):
             entry.delete("1.0", "end")
+            PretendMicrophone.times = 8  # Long to read.
             PretendMicrophone.sound_file = "personne.wav"
             self.press()
             self.until(lambda: v.phase == "recording", 10)
@@ -158,14 +189,20 @@ class VoiceTest(SelfTest):
                 app.root.withdraw()
                 self.pause(0.3)
             else:
+                # Not before the speech program has the sound.
                 v.press()
-                self.pause(0.1)
+                self.check("the speech program runs", self.until(lambda: v.reading and recordings() and speech_program_runs(), 20))
+            began = time.monotonic()
             self.press_escape_as_the_user()
-            self.pause(0.5)
-            stopped = v.phase == "idle" and v.mic is None
+            stopped = self.until(lambda: v.phase == "idle" and v.mic is None and v.reading is None, 2)
+            gone = self.until(lambda: not recordings() and not speech_program_runs(), 5)
+            took = time.monotonic() - began
             app.front()
             self.pause(4)
-            self.check(f"Esc while {what} throws the sound away", stopped and not self.said() and not Path(v.model["recording"]).exists(), f"{v.phase} {self.said()}")
+            self.check(f"Esc while {what} stops everything and throws the sound away", stopped and gone and not self.said() and not recordings(), f"{v.phase} {self.said()} {took:.1f} s")
+        PretendMicrophone.times = 1
+        text = self.dictate("bonjour.wav")
+        self.check("the next dictation works", "bloc" in text.lower(), text)
 
         if not self.player:
             PretendMicrophone.sound_file = ""
