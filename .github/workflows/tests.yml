@@ -32,3 +32,29 @@ jobs:
         run: blood build --release -o freefall
       - name: A session and its automations, with a pretend model
         run: tools/try_session.sh ./freefall
+  mac-app:
+    name: Mac app
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/install_blood.sh
+      - name: Build the app
+        run: mac/bundle.sh
+      - name: Pack the app
+        run: ditto -c -k --keepParent mac/build/Freefall.app Freefall.zip
+      - name: Try it on this Mac
+        timeout-minutes: 5
+        run: tools/try_mac_app.sh mac/build/Freefall.app evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-app
+          path: |
+            Freefall.zip
+            evidence

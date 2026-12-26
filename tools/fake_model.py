@@ -6,7 +6,8 @@
 It listens on this computer only, answers /v1/chat/completions and /v1/responses as OpenAI's
 servers do, a few characters at a time, and always says the same thing: one turn of clicks and
 typing, with one dangerous line, then `done`. A model named "missing" answers 404, "broken" fails in
-the middle of its reply, and "long" is cut at its length limit.
+the middle of its reply, "long" is cut at its length limit, and "friendly" leaves out the dangerous
+line.
 """
 
 import json
@@ -22,6 +23,8 @@ SKILL = "## Steps\n\n1. Click the text field.\n\n## How to know it worked\n\nThe
 def reply_to(body: dict) -> str:
     if "You write a skill" in json.dumps(body):
         return SKILL
+    if body["model"] == "friendly" and "Confirmed commands: click" in json.dumps(body):
+        return LAST if 'type \\"bonjour' in json.dumps(body) else 'type "bonjour"'
     return LAST if "Confirmed commands: click" in json.dumps(body) else FIRST
 
 

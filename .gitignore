@@ -7,4 +7,6 @@
 *.o
 *.obj
 /freefall
-/freefall
+/mac/.build/
+/mac/build/
+/mac/build-brain
