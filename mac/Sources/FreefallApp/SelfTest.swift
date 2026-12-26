@@ -81,9 +81,17 @@ enum SelfTest {
         if canPost {
             let poster = InputPoster()
             let typed = "Bonjour é 漢 👍🏽"
-            var problem = await post([InputEvent(kind: "unicode", text: typed)], with: poster)
+            // The click also brings the window to the front, as in a real task.
+            var problem = await post([
+                InputEvent(kind: "mouse_move", x: click.x, y: click.y), InputEvent(kind: "mouse_down", x: click.x, y: click.y, button: "left", clicks: 1),
+                InputEvent(kind: "mouse_up", x: click.x, y: click.y, button: "left", clicks: 1),
+            ], with: poster)
+            await pause(500)
+            check("a click brings the window to the front", NSApp.isActive && window.isKeyWindow, problem)
+            problem = await post([InputEvent(kind: "unicode", text: typed)], with: poster)
             await pause(500)
             check("typed text arrives", text.string == typed, "\(problem)\(text.string)")
+            text.string = "something to erase"
             // The letter follows the keyboard layout.
             problem = await post([
                 InputEvent(kind: "key_down", key: "cmd", code: 55, flags: 0x100000),
