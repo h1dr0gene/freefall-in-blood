@@ -246,7 +246,21 @@ class SelfTest:
         self.press_escape_as_the_user()
         self.pause(0.5)
         self.check("Esc from the user stops", len(stopped) == 1, len(stopped))
+        problem = post({"kind": "key_down", "key": "shift"})
+        self.press_escape_as_the_user()
+        self.pause(0.5)
+        post({"kind": "key_up", "key": "shift"})
+        self.check("also while the model holds a key", len(stopped) == 2, f"{problem}{len(stopped)}")
         watch.close()
+
+        # A stop also ends one long scroll.
+        halt = threading.Event()
+        poster.device.stopped = halt.is_set
+        threading.Timer(0.3, halt.set).start()
+        began = time.monotonic()
+        post({"kind": "scroll", "dx": 0, "dy": -60000})
+        self.check("a long scroll ends when the task stops", time.monotonic() - began < 2, f"{time.monotonic() - began:.1f} s")
+        poster.device.stopped = lambda: False
 
         # The panel, while events are posted, lets them through.
         app.runner._show("asking", {"type": "act", "outcome": "score", "line": "x", "events": []})

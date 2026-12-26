@@ -201,6 +201,7 @@ class Runner:
             # After a click on Allow, let the panel get out of the way.
             stopped.wait(0.15 if how == "late" else 0.02)
             failure = None
+            self.poster.device.stopped = stopped.is_set
             for e in events:
                 if stopped.is_set():
                     break

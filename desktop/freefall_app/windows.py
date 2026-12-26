@@ -77,6 +77,8 @@ dwmapi.DwmGetWindowAttribute.argtypes = [w.HWND, w.DWORD, ctypes.c_void_p, w.DWO
 
 
 class Device:
+    stopped = staticmethod(lambda: False)  # Whether the task was stopped: a long text asks before each letter.
+
     def _send(self, *inputs) -> None:
         many = (Input * len(inputs))(*inputs)
         if user32.SendInput(len(inputs), many, ctypes.sizeof(Input)) != len(inputs):
@@ -122,6 +124,8 @@ class Device:
 
     def type(self, text: str) -> None:
         for c in text.replace("\r\n", "\n"):
+            if self.stopped():
+                return
             if c in "\n\t":
                 stroke = [KEYS["return" if c == "\n" else "tab"]]
                 self.key(stroke, True)

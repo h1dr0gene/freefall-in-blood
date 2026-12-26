@@ -1,12 +1,13 @@
 """Linux with X11: screenshots, the mouse and the keyboard, and the Esc key."""
 
 import os
+import struct
 import threading
 import time
 
 from PIL import ImageGrab
 from Xlib import XK, X, display, error
-from Xlib.ext import randr, shape, xtest
+from Xlib.ext import ge, randr, shape, xinput, xtest
 
 from . import picture
 from .poster import Refused
@@ -41,7 +42,8 @@ _watch = None
 class Device:
     def __init__(self):
         self.d = display.Display()
-        self.lent: list = []  # Free key codes that were given a character.
+        # Whether the task was stopped: long texts and scrolls ask before each step.
+        self.stopped = lambda: False
 
     def _fake(self, kind: int, detail: int = 0, **more) -> None:
         xtest.fake_input(self.d, kind, detail, **more)
@@ -57,6 +59,8 @@ class Device:
         # A notch of the wheel is three lines.
         for lines, back, on in ((dy, 5, 4), (dx, 7, 6)):
             for _ in range(max(1, round(abs(lines) / 3)) if lines else 0):
+                if self.stopped():
+                    return
                 for kind in (X.ButtonPress, X.ButtonRelease):
                     self._fake(kind, back if lines < 0 else on)
 
@@ -101,7 +105,7 @@ class Device:
         if caps:
             self._tap([self.stroke("capslock")[-1]])
         try:
-            while text:
+            while text and not self.stopped():
                 # As much as the keyboard and the free key codes can write.
                 extra: dict = {}
                 end = 0
@@ -119,6 +123,8 @@ class Device:
                 if extra:
                     time.sleep(0.2)  # Apps read the new keys.
                 for c in text[:end]:
+                    if self.stopped():
+                        break
                     self._tap([extra[c]] if c in extra else self._find(rows, low, _keysym(c)))
                 if extra:
                     time.sleep(0.3)  # They look a key up when they handle it, so not before.
@@ -163,7 +169,8 @@ def _windows(d) -> list:
             names = " ".join(window.get_wm_class() or ())
             # translate_coords gives where the root's corner is, seen from the window.
             left, top = -at.x, -at.y
-            found.append((picture.is_password_manager(names), bool(known) and size.depth < 32, (left, top, left + size.width, top + size.height)))
+            # A window above may be translucent in ways that X11 does not tell, so none hides a secret.
+            found.append((picture.is_password_manager(names), False, (left, top, left + size.width, top + size.height)))
         except error.XError:
             continue
     return found
@@ -213,46 +220,48 @@ def click_through(window, on: bool) -> None:
 
 
 class EscapeWatch:
-    """Calls `pressed` when the user, not Freefall, presses Esc. The key does nothing else meanwhile."""
-
-    # Esc alone, whatever Caps Lock and Num Lock say. Desktops keep some of the others for themselves.
-    LOCKS = (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask)
+    """Calls `pressed` when the user, not Freefall, presses Esc, whatever other keys are down."""
 
     def __init__(self, pressed):
         global _watch
         self.d = display.Display()
-        self.root = self.d.screen().root
         self.code = self.d.keysym_to_keycode(ESCAPE)
         self.lock = threading.Lock()
-        self.open = True
-        self.resume()
+        self.open, self.paused = True, False
+        # Raw events tell of every key, also while a menu has the keyboard (from version 2.1).
+        xinput.XIQueryVersion(display=self.d.display, opcode=self.d.display.get_extension_major(xinput.extname), major_version=2, minor_version=2)
+        self.d.screen().root.xinput_select_events([(xinput.AllMasterDevices, xinput.RawKeyPressMask)])
+        self.d.sync()
 
         def listen():
             while True:
                 with self.lock:
                     if not self.open:
                         return
-                    events = [self.d.next_event() for _ in range(self.d.pending_events())]
-                if any(e.type == X.KeyPress and e.detail == self.code for e in events):
+                    hit = self._drain() and not self.paused
+                if hit:
                     pressed()
                 time.sleep(0.03)
 
         threading.Thread(target=listen, daemon=True).start()
         _watch = self
 
+    def _drain(self) -> bool:
+        """Read what came, and tell whether Esc was in it."""
+        events = [self.d.next_event() for _ in range(self.d.pending_events())]
+        # The library leaves raw events as bytes: the device, the time, then the key code.
+        return any(e.type == ge.GenericEventCode and e.evtype == xinput.RawKeyPress and struct.unpack_from("=HII", e.data)[2] == self.code for e in events)
+
     def resume(self) -> None:
         with self.lock:
             if self.open:
-                for m in self.LOCKS:
-                    self.root.grab_key(self.code, m, True, X.GrabModeAsync, X.GrabModeAsync, onerror=error.CatchError())
                 self.d.sync()
+                self._drain()  # Freefall's own.
+                self.paused = False
 
     def pause(self) -> None:
         with self.lock:
-            if self.open:
-                for m in self.LOCKS:
-                    self.root.ungrab_key(self.code, m)
-                self.d.sync()
+            self.paused = True
 
     def close(self) -> None:
         global _watch

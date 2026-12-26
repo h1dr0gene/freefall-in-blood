@@ -65,7 +65,8 @@ desktop/dist/Freefall/Freefall
 ```
 
 It works like the Mac app. Differences: on Linux it needs X11, a key is never saved (you type it
-again, or set the variable), and password managers are painted black in the screenshots.
+again, or set the variable), and password managers are painted black in the screenshots. On Linux that
+also hides what is above them, so minimize yours.
 
 ## Automations
 

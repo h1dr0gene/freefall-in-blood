@@ -155,7 +155,8 @@ jobs:
           for app in mac-app Linux-app Windows-app; do gh run download "$GITHUB_RUN_ID" -n "$app" -D "$app"; done
           mv mac-app/Freefall.zip Freefall-Mac.zip
           mv Linux-app/Freefall-Linux.tar.gz Windows-app/Freefall-Windows.zip .
-          sha256sum Freefall-* | tee SHA256SUMS
+          for app in mac-app Linux-app Windows-app; do (cd "$app" && zip -qr "../evidence-${app%-app}.zip" evidence); done
+          sha256sum Freefall-* evidence-* | tee SHA256SUMS
           printf 'Built from %s by run %s, after all of its tests passed.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GH_REPO" "$GITHUB_SHA" > notes.md
           gh release delete preview --yes --cleanup-tag || true
-          gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md Freefall-* SHA256SUMS
+          gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md Freefall-* evidence-* SHA256SUMS
