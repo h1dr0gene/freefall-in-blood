@@ -26,10 +26,12 @@ have the command line for now.
 | Risk score by a model | not started: what needs one asks you instead |
 | Zoom (`inspect`), drawings over the screen, task list, voice | not started |
 | Anthropic, Gemini and the other providers | not started |
-| Windows and Linux apps | not started |
+| Windows and Linux apps (`desktop/`) | first version, X11 only on Linux |
 
-The Mac app is a little Swift around the Blood program: Swift takes the screenshots, posts the events
-and shows the windows. Everything is decided in Blood.
+The apps are a little Swift (Mac) or Python (Windows, Linux) around the Blood program: they take the
+screenshots, post the events and show the windows. Everything is decided in Blood.
+
+**To install one, see [INSTALL.md](INSTALL.md).**
 
 ## The Mac app
 
@@ -52,6 +54,18 @@ identity is a new app for macOS each time, so it asks again after each build.
 - **Stop.** Esc, or the button on the panel. Everything that is held down is released.
 - **Privacy.** Screenshots go to the model you chose. The windows of password managers and of Freefall
   are left out of them.
+
+## The Windows and Linux app
+
+You need Blood 0.0.23 (`tools/install_blood.sh`, also in Git Bash) and Python 3.12 with Tk. Then:
+
+```sh
+desktop/bundle.sh
+desktop/dist/Freefall/Freefall
+```
+
+It works like the Mac app. Differences: on Linux it needs X11, a key is never saved (you type it
+again, or set the variable), and password managers are painted black in the screenshots.
 
 ## Automations
 
@@ -121,7 +135,8 @@ no difference at all.
 
 `tools/try_session.sh ./freefall` tries a whole session and its automations with a pretend model and
 a pretend app. `tools/try_mac_app.sh mac/build/Freefall.app evidence` tries the real Mac app in a
-window of its own. GitHub runs all of this on macOS and Linux for every change.
+window of its own, and `tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall` the one for
+Windows and Linux. GitHub runs all of this on macOS, Linux and Windows for every change.
 
 ## Layout
 
@@ -133,6 +148,7 @@ window of its own. GitHub runs all of this on macOS and Linux for every change.
 - `agent/`: one task, turn after turn, and the conversation with an app (`agent/app.blood`)
 - `auto/`: the automations
 - `mac/`: the Mac app
+- `desktop/`: the Windows and Linux app
 - `tools/fake_model.py`: a pretend model server
 - `main.blood`, `serve.blood`: the command line, and one task for an app
 

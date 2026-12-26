@@ -10,3 +10,9 @@
 /mac/.build/
 /mac/build/
 /mac/build-brain
+__pycache__/
+/desktop/venv/
+/desktop/dist/
+/desktop/build/
+/desktop/freefall-brain
+/desktop/*.spec

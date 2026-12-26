@@ -21,7 +21,7 @@ run, and `ask` lines always ask the user, also in automations. Look for a way ar
 ### Nothing stays down, and stop means stop
 
 After a stop, a refusal, a "no" or an error, no more events are posted, and every held key and mouse
-button is released.
+button is released. This holds in `agent/`, `mac/` and `desktop/`.
 
 ### Ports stay equal to the original
 

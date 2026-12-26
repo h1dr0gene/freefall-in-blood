@@ -35,6 +35,12 @@ const KEPT_VARS: [str; 18] = [
     "http_proxy", "no_proxy", "__CF_USER_TEXT_ENCODING",
 ]
 
+/// The same on Windows.
+const KEPT_VARS_WINDOWS: [str; 15] = [
+    "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
+    "COMSPEC", "TEMP", "TMP", "CODEX_HOME", "HTTPS_PROXY", "NO_PROXY",
+]
+
 const SECOND: u64 = 1_000_000_000
 const TURN_SECONDS: u64 = 90
 const MAX_MESSAGE_BYTES: u64 = 32_000_000
@@ -54,7 +60,11 @@ pub struct Codex {
     early: Vec<std.json.Value>,
 }
 
+fn on_windows() -> bool { std.os.target() == .Windows }
+
 fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    // Windows has no such mode: the folders of a user are theirs alone, unless they change it.
+    if on_windows() { return std.text.ends_with(path, ".exe") && (std.sys.Fs.exists(path) catch { _ => false }) }
     let real = std.sys.Fs.resolve(path) catch { _ => return false }
     let st = std.sys.Fs.stat(real) catch { _ => return false }
     st.kind == .File && safe_mode(st.mode) && is_executable(st.mode)
@@ -72,6 +82,7 @@ fn parent(path: str) -> str {
 }
 
 fn is_safe_folder(path: str) -> bool needs { std.sys.Fs } {
+    if on_windows() { return true }
     let real = std.sys.Fs.resolve(path) catch { _ => return false }
     let st = std.sys.Fs.stat(real) catch { _ => return false }
     st.kind == .Dir && safe_mode(st.mode)
@@ -92,12 +103,32 @@ fn usual_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
 
 fn usable(path: str) -> bool needs { std.sys.Fs } { is_file(path) && is_safe_folder(parent(path)) }
 
+/// Where Windows installers put `codex.exe`: Codex's own, then npm's, which keeps the real program deep
+/// in its packages.
+fn windows_places() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(local) { out.push("$local\\Programs\\OpenAI\\Codex\\bin\\codex.exe") }
+    if std.sys.Env.var("APPDATA") is .Some(roaming) {
+        let npm = "$roaming\\npm\\node_modules\\@openai"
+        for a in [("x64", "x86_64"), ("arm64", "aarch64")] {
+            let rest = "codex-win32-${a.0}\\vendor\\${a.1}-pc-windows-msvc\\bin\\codex.exe"
+            out.push("$npm\\codex\\node_modules\\@openai\\$rest")
+            out.push("$npm\\$rest")
+        }
+    }
+    out
+}
+
 /// The user's Codex, or `.None`.
 fn find_codex(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     if std.sys.Env.var("FREEFALL_CODEX_BIN") is .Some(given) {
         if !given.is_empty() {
-            return if std.text.starts_with(given, "/") && usable(given) { .Some(given.clone()) } else { .None }
+            return if (std.text.starts_with(given, "/") || on_windows()) && usable(given) { .Some(given.clone()) } else { .None }
         }
+    }
+    if on_windows() {
+        for path in windows_places() { if usable(path) { return .Some(path.clone()) } }
+        return .None
     }
     for folder in usual_folders(home) {
         let path = "$folder/codex"
@@ -109,6 +140,14 @@ fn find_codex(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
 /// The whole environment of Codex.
 fn codex_env(codex: str, home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<str> = []
+    if on_windows() {
+        for name in KEPT_VARS_WINDOWS {
+            if std.sys.Env.var(name) is .Some(v) { out.push("$name=$v") }
+        }
+        let system = std.sys.Env.var("SYSTEMROOT") ?? "C:\\Windows"
+        out.push("PATH=$system\\System32;$system")
+        return out
+    }
     for name in KEPT_VARS {
         if std.sys.Env.var(name) is .Some(v) { out.push("$name=$v") }
     }
@@ -247,7 +286,7 @@ fn stopped() -> NoAnswer { NoAnswer { why: "Codex stopped" } }
 /// Start the user's Codex, and check that it is signed in and locked down.
 pub fn Codex.open(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
     let home = std.sys.home_dir() ?? ""
-    if !std.text.starts_with(home, "/") { fail NoAnswer { why: "a ChatGPT plan works on macOS and Linux only for now" } }
+    if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
     let .Some(codex) = find_codex(home) else { fail NoAnswer { why: INSTALL_HINT.clone() } }
     let env = codex_env(codex, home)
     let folder = "$home/.freefall-in-blood/codex-workdir"

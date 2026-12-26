@@ -78,3 +78,81 @@ jobs:
           path: |
             Freefall.zip
             evidence
+  desktop-app:
+    name: App for ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: Linux }
+          - { os: windows-2025, name: Windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/install_blood.sh
+      - name: What the build and the test need
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv binutils xvfb openbox
+      - name: Build the app
+        run: desktop/bundle.sh
+      - name: Try it on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          tar -C desktop/dist -czf Freefall-Linux.tar.gz Freefall
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall'
+      - name: Try it on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: |
+          powershell -Command "Compress-Archive -Path desktop/dist/Freefall -DestinationPath Freefall-Windows.zip"
+          tools/try_desktop_app.sh evidence desktop/dist/Freefall/Freefall.exe
+      - name: Without a sign-in, the real Codex is found and says so
+        run: |
+          npm install --silent -g @openai/codex@0.180.0
+          if [ "$RUNNER_OS" = Linux ]; then export FREEFALL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
+          python3 -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))" || python -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))"
+          desktop/dist/Freefall/freefall-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
+          cat evidence/codex.txt
+          grep -q "Codex is not signed in" evidence/codex.txt
+      - name: Seal the evidence
+        if: always()
+        run: tools/seal_evidence.sh evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.name }}-app
+          path: |
+            Freefall-*
+            evidence
+  publish:
+    name: Publish the test version
+    needs: [blood, mac-app, desktop-app]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Replace the test version
+        run: |
+          for app in mac-app Linux-app Windows-app; do gh run download "$GITHUB_RUN_ID" -n "$app" -D "$app"; done
+          mv mac-app/Freefall.zip Freefall-Mac.zip
+          mv Linux-app/Freefall-Linux.tar.gz Windows-app/Freefall-Windows.zip .
+          sha256sum Freefall-* | tee SHA256SUMS
+          printf 'Built from %s by run %s, after all of its tests passed.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GH_REPO" "$GITHUB_SHA" > notes.md
+          gh release delete preview --yes --cleanup-tag || true
+          gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md Freefall-* SHA256SUMS
