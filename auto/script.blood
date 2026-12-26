@@ -1,8 +1,8 @@
 /// A session as a Blood program that does the same lines again.
 ///
 /// The program only prints Freefall's command lines. Freefall reads them, applies its safety rules
-/// to each one and carries it out. Its `main` needs standard output and nothing else, and Blood
-/// refuses to compile it if it touches a file, the network or another program.
+/// to each one and carries it out. A program whose code is still the one below is not even started:
+/// Freefall reads its steps. One that the user rewrote is compiled and runs shut away (see store).
 namespace freefall.auto
 
 /// The shortest and the longest time left before a line.
@@ -42,9 +42,49 @@ pub fn script(name: str, r: Recording) -> str {
     out.push("// steps, or write a loop. Try it with: blood run main.blood\n\n")
     out.push("const STEPS: [str; ${steps.len()}] = [\n")
     for s in steps { out.push("    ${raw_string(s)},\n") }
-    out.push("]\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n")
-    out.push("    for step in STEPS { std.sys.Stdio.write_out(\"$$step\\n\")? }\n}\n")
+    out.push(ENDING)
     out
+}
+
+/// What follows the steps in every program that Freefall writes.
+const ENDING: str = "]\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    for step in STEPS { std.sys.Stdio.write_out(\"$$step\\n\")? }\n}\n"
+
+/// What `program` prints, when nothing but its steps and comments was changed. `.None` when only
+/// running it can tell.
+pub fn printed_by(program: str) -> Option<str> {
+    if !std.text.ends_with(program, ENDING) { return .None }
+    let out: str = ""
+    let steps: i64 = 0
+    let said: i64 = -1
+    for l in std.text.split(program[0..program.len() - ENDING.len()].clone(), "\n") {
+        if said < 0 {
+            if l.is_empty() || std.text.starts_with(l, "//") { continue }
+            if !std.text.starts_with(l, "const STEPS: [str; ") || !std.text.ends_with(l, "] = [") { return .None }
+            said = std.num.parse_i64(l[19..l.len() - 5].clone()) ?? -1
+            if said < 0 { return .None }
+            continue
+        }
+        if l.is_empty() { continue }
+        let .Some(step) = raw_step(l) else { return .None }
+        out.push("$step\n")
+        steps += 1
+    }
+    if steps != said { return .None }
+    .Some(out)
+}
+
+/// The text in a line such as `    r#"wait 300"#,`.
+fn raw_step(line: str) -> Option<str> {
+    if !std.text.starts_with(line, "    r#") { return .None }
+    let marks: str = "#"
+    while std.text.starts_with(line, "    r$marks#") { marks.push("#") }
+    let head = "    r$marks\""
+    let tail = "\"$marks,"
+    if line.len() < head.len() + tail.len() || !std.text.starts_with(line, head) || !std.text.ends_with(line, tail) { return .None }
+    let step = line[head.len()..line.len() - tail.len()].clone()
+    // The string would end earlier, and the rest would be code.
+    if std.text.contains(step, "\"$marks") { return .None }
+    .Some(step)
 }
 
 /// The lines that a script printed, checked: a `screen` line first, then commands.

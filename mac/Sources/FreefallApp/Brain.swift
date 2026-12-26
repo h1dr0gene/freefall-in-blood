@@ -56,8 +56,8 @@ final class BrainProcess {
     private let writing = DispatchQueue(label: "freefall.brain.write")
 
     /// `onEnd` runs once, after the last message.
-    func start(secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
-        process.executableURL = Brain.executable
+    func start(_ program: URL, secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
+        process.executableURL = program
         process.arguments = ["session"]
         process.environment = Brain.environment(secrets)
         process.standardInput = input

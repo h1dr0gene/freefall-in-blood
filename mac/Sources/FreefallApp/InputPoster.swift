@@ -29,7 +29,11 @@ final class InputPoster {
     private var keys: [(name: String, stroke: KeyStroke)] = []
     private var button: String?
 
-    init() {
+    /// How an event leaves. The self-test writes them down instead.
+    private let deliver: (CGEvent) -> Void
+
+    init(deliver: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
+        self.deliver = deliver
         source = CGEventSource(stateID: .privateState)
         source?.userData = Self.mark
         // Let our events through right after real user input.
@@ -41,7 +45,7 @@ final class InputPoster {
     private func send(_ event: CGEvent, flags: UInt64) {
         event.setIntegerValueField(.eventSourceUserData, value: Self.mark)
         event.flags = CGEventFlags(rawValue: flags)
-        event.post(tap: .cghidEventTap)
+        deliver(event)
     }
 
     private func types(_ button: String) -> (down: CGEventType, up: CGEventType, drag: CGEventType, button: CGMouseButton) {

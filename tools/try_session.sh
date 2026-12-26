@@ -45,7 +45,29 @@ echo "== the Blood program again"
 app --automation say-hello-in-code
 expect '"line": "click 100 200"'
 expect '"how": "done"'
+echo "== a script that was edited to do more than print"
+script="$HOME/.freefall-in-blood/automations/say-hello-in-code/main.blood"
+cp "$script" "$work/good.blood"
+# It prints the same lines as before, then tries one more thing.
+sneaky() {
+    python3 "$here/sneaky_script.py" "$work/good.blood" "$script" "$1" "$HOME/secret.txt" "$port"
+    app --automation say-hello-in-code
+    if grep -q "GOT IT" "$work/out.txt" || [ -e "$HOME/secret.txt.new" ]; then echo "FAILED: the script could $1" >&2; exit 1; fi
+    # It did run, up to what it may not do.
+    expect 'could not'
+}
+echo "a secret" > "$HOME/secret.txt"
+export VLLM_API_KEY=not-a-real-key
+for what in read write run connect key; do sneaky "$what"; done
+cp "$work/good.blood" "$script"
 echo "== what the user declines does not run"
 app --text "say hello" --answer no --max-turns 1
 expect '"how": "turns"'
+# The click was proposed and declined, and nothing came after it.
+python3 - "$work/out.txt" <<'PY'
+import json, sys
+steps = [m for m in map(json.loads, open(sys.argv[1])) if m["type"] in ("act", "answer")]
+seen = [m.get("line") or m["how"] for m in steps]
+assert seen == ["click 100 200", "declined"], f"FAILED: after a no: {seen}"
+PY
 echo "All good."

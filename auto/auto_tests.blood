@@ -53,3 +53,15 @@ test "a skill says the goal, the steps and what was done" {
     assert std.text.contains(s, "## Goal\n\nsay hello\n\n## Steps\n\n1. Click.\n\n## What was done last time")
     assert std.text.contains(skill_task(s), "Do the job")
 }
+
+test "a program with other steps is read, and one with other code is not" {
+    let r = Recording.new("write", screen(), 0)
+    r.add("type", "type \"a \\\"b\\\"# $$c\"", 0)
+    let program = script("x", r)
+    let expected = "screen 1280 800 1440 900\ntype \"a \\\"b\\\"# $$c\"\n"
+    assert (printed_by(program) ?? "") == expected
+    assert printed_by("fn f() {}\n$program") is .None
+    assert printed_by("$program// more\n") is .None
+    assert printed_by(std.text.replace(program, "[str; 2]", "[str; 3]")) is .None
+    assert printed_by(std.text.replace(program, "r#\"screen", "r#\"x\"#, f(), r#\"screen")) is .None
+}

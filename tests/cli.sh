@@ -22,4 +22,10 @@ import re, sys
 t = open(sys.argv[1]).read(); got = re.findall(r'"(score|refuse|ask|run)"', t); print("run verdicts:", got)
 assert got == ["score", "score", "refuse", "score", "run"] and "all set" in t
 PY
-for m in missing broken long; do rc=0; "$F" run --provider vllm:$m --platform macos --image "$OUT/screen.png" --text hello --json > "$OUT/run-$m.txt" 2>&1 || rc=$?; echo "$m exit=$rc" | tee -a "$OUT/failures.txt"; cat "$OUT/run-$m.txt"; done
+for m in missing broken long; do rc=0; "$F" run --provider vllm:$m --platform macos --image "$OUT/screen.png" --text hello --json --max-turns 2 > "$OUT/run-$m.txt" 2>&1 || rc=$?; echo "$m exit=$rc" | tee -a "$OUT/failures.txt"; cat "$OUT/run-$m.txt"; done
+[ "$(paste -sd, "$OUT/failures.txt")" = "missing exit=1,broken exit=1,long exit=0" ]
+grep -q 'no model called "missing"' "$OUT/run-missing.txt"
+grep -q 'the model crashed' "$OUT/run-broken.txt"
+# The reply was cut in the middle of a key press, which must not show up as a command.
+grep -q 'click 100 200' "$OUT/run-long.txt"
+! grep -q 'cmd+shi' "$OUT/run-long.txt" || exit 1

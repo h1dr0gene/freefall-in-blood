@@ -60,8 +60,10 @@ At the end of a session, Freefall offers to automate it:
 - **With an agent**: a `SKILL.md` with the goal, the steps in words and what was done. A model follows
   it again, looking at the screen, so it copes with windows that moved. Other agents can read it too.
 - **With code**: a `main.blood` that gives the same lines again, without a model. It is faster and
-  always the same, but blind. It needs Blood to run, and the same display size. The program can only
-  print: its `main` has no right to files or to the network, and Freefall checks every line it prints.
+  always the same, but blind, and it needs the same display size. Freefall reads its steps, which you
+  can edit, and checks every line. If you also change its code, Freefall compiles it (this needs Blood)
+  and runs it shut away from your files, the network and other programs, with macOS's `sandbox-exec`
+  or `bubblewrap` on Linux. Not on Windows yet.
 
 They are in `~/.freefall-in-blood/automations`, one folder each, and in the Automations tab, which
 launches them. They hold what was typed during the session: read them before you share them.

@@ -165,17 +165,75 @@ fn find_blood() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     .None
 }
 
-/// Run a script and read the lines it prints.
-pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
-    let .Some(blood) = find_blood() else {
-        fail NoAutomation { why: "this automation is a Blood program, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
+/// What a script may do on a Mac: print. No file can be written, nothing of the user read, no network,
+/// and no other program started. The last rule that matches wins.
+const MAC_RULES: str = r#"(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(deny file-read* (subpath (param "HOME")))
+(allow file-read* (literal (param "SCRIPT")))
+(allow file-read-metadata)
+(deny process-fork)
+(deny process-exec*)
+(allow process-exec (literal (param "SCRIPT")))
+(deny appleevent-send)
+(deny signal)
+"#
+
+/// The command that runs the compiled script `program` shut away from the rest of the computer. The
+/// script says itself what it needs, and anyone can edit it, so its own words are not enough.
+fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let words: Vec<str> = []
+    let tool: str = ""
+    if std.os.target() == .MacOs {
+        tool = "/usr/bin/sandbox-exec"
+        let home = std.sys.home_dir() ?? "/Users"
+        home = std.sys.Fs.resolve(home) catch { _ => home.clone() }
+        for w in ["-D", "HOME=$home", "-D", "SCRIPT=$program", "-p", MAC_RULES, program.clone()] { words.push(w.clone()) }
+    } else {
+        tool = "/usr/bin/bwrap"
+        for w in ["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+            "--proc", "/proc", "--dev", "/dev", "--ro-bind", program.clone(), "/script", "/script"] { words.push(w.clone()) }
     }
-    let cmd = std.sys.command(blood)
-    for w in ["run", "${a.folder}/main.blood"] { std.sys.arg(mut cmd, w) }
-    std.sys.in_dir(mut cmd, a.folder)
+    if !(std.sys.Fs.exists(tool) catch { _ => false }) {
+        fail NoAutomation { why: "this automation is a program, and it only runs shut away from your files: $tool is missing (on Linux, install bubblewrap)" }
+    }
+    let cmd = std.sys.command(tool)
+    for w in words { std.sys.arg(mut cmd, w) }
+    cmd
+}
+
+/// The lines that a script prints. One that the user rewrote is compiled and run, without Freefall's
+/// environment, which may hold a key.
+pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
+    if printed_by(a.body()?) is .Some(lines) { return read_output(lines)? }
+    let .Some(blood) = find_blood() else {
+        fail NoAutomation { why: "the code of this automation was changed, so it must be compiled, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
+    }
+    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Freefall cannot shut such a program away on Windows yet: only its steps can be edited" } }
+    // The compiler wants a package.
+    let folder = "${a.folder}/build"
+    make_folder(folder)?
+    folder = std.sys.Fs.resolve(folder) catch { _ => fail NoAutomation { why: "cannot read ${a.folder}" } }
+    write("$folder/package.blood", "Package {\n    name: \"script\"\n    version: \"0.0.0\"\n    entry: \"script.main\"\n}\n")?
+    write("$folder/main.blood", "namespace script\n\n${a.body()?}")?
+    let program = "$folder/program"
+    let build = std.sys.command(blood)
+    for w in ["build", "--release", "-o", program.clone()] { std.sys.arg(mut build, w) }
+    std.sys.in_dir(mut build, folder)
+    std.sys.timeout(mut build, 60_000_000_000)
+    build.env = .Some(["HOME=${std.sys.home_dir() ?? ""}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
+    let _ = std.sys.Process.run(build) catch {
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
+        _ => fail NotPlayable { why: "the script did not compile, or took more than a minute" },
+    }
+    let cmd = shut_away(program)?
+    std.sys.in_dir(mut cmd, "/")
     std.sys.timeout(mut cmd, 60_000_000_000)
+    cmd.env = .Some(["PATH=/usr/bin:/bin"])
     let done = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${freefall.py.prefix(freefall.py.strip(output.stderr), 600)}" },
         _ => fail NotPlayable { why: "the script did not run, or took more than a minute" },
     }
     read_output(done.stdout)?

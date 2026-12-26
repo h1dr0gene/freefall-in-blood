@@ -1,6 +1,25 @@
 import AppKit
 import Combine
 
+/// Whether one task may still post events. Once it is stopped it stays stopped: the next task gets a
+/// switch of its own, so events of the last one that still wait never run.
+private final class Switch {
+    private let lock = NSLock()
+    private var off = false
+
+    var isOff: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return off
+    }
+
+    func turnOff() {
+        lock.lock()
+        off = true
+        lock.unlock()
+    }
+}
+
 /// One task, from its start to the automation that it may become. It carries out what the brain
 /// says, asks the user, and stops at once when told to.
 final class Runner: ObservableObject {
@@ -44,10 +63,10 @@ final class Runner: ObservableObject {
     var showsFreefall = false
 
     private var brain: BrainProcess?
-    private let poster = InputPoster()
+    private let poster: InputPoster
+    private let brainProgram: URL
     private let posting = DispatchQueue(label: "freefall.post", qos: .userInteractive)
-    private let lock = NSLock()
-    private var stopped = false
+    private var power = Switch()
 
     var isBusy: Bool {
         switch phase {
@@ -56,10 +75,15 @@ final class Runner: ObservableObject {
         }
     }
 
-    init() {}
+    /// The self-test gives its own poster and brain.
+    init(poster: InputPoster = InputPoster(), brainProgram: URL = Brain.executable) {
+        self.poster = poster
+        self.brainProgram = brainProgram
+    }
 
     /// A runner that only shows something, for pictures of the app.
-    init(showing phase: Phase) {
+    convenience init(showing phase: Phase) {
+        self.init()
         self.phase = phase
         log = [Entry(kind: .done, text: "press cmd+space"), Entry(kind: .done, text: "type \"notes\"")]
     }
@@ -71,10 +95,10 @@ final class Runner: ObservableObject {
         dismiss()
         self.task = task
         log = []
-        setStopped(false)
+        power = Switch()
         let b = BrainProcess()
         do {
-            try b.start(secrets: task.secrets, onMessage: { [weak self, weak b] m in
+            try b.start(brainProgram, secrets: task.secrets, onMessage: { [weak self, weak b] m in
                 // A brain that was stopped has nothing more to say.
                 if let self, let b, self.brain === b { self.hear(m) }
             }, onEnd: { [weak self, weak b] in
@@ -106,11 +130,30 @@ final class Runner: ObservableObject {
     func stop() {
         guard isBusy else { return }
         if case .saving = phase { return dismiss() }
-        setStopped(true)
+        letGo()
         brain?.kill()
         brain = nil
-        posting.async { [poster] in poster.releaseAll() }
         finish(how: "stopped", text: "")
+    }
+
+    /// The app quits: like `stop`, but nothing is down any more when this returns.
+    func shutDown() {
+        power.turnOff()
+        brain?.kill()
+        brain = nil
+        posting.sync { [poster] in
+            poster.releaseAll()
+            // The events leave this app after they are posted.
+            usleep(30_000)
+        }
+    }
+
+    /// However a task ends, its events stop and nothing stays down. The brain also releases what it
+    /// holds, but it may be gone.
+    private func letGo() {
+        power.turnOff()
+        posting.async { [poster] in poster.releaseAll() }
+        onPosting(false)
     }
 
     func save(kind: String, name: String) {
@@ -139,6 +182,7 @@ final class Runner: ObservableObject {
         case "refused":
             log.append(Entry(kind: .refused, text: "\(m.line ?? "") (\(m.reason ?? ""))"))
         case "end":
+            letGo()
             phase = .ended(m)
             if m.can_save != true {
                 brain?.finish()
@@ -162,6 +206,7 @@ final class Runner: ObservableObject {
     }
 
     private func finish(how: String, text: String) {
+        letGo()
         brain?.finish()
         brain = nil
         phase = .ended(BrainMessage(type: "end", text: text, how: how))
@@ -192,6 +237,7 @@ final class Runner: ObservableObject {
     private func carryOut(_ m: BrainMessage, how: String) {
         let events = m.events ?? []
         let asked = brain
+        let power = self.power
         if m.verb == "say" || m.verb == "done" {
             log.append(Entry(kind: .said, text: m.text ?? ""))
         } else if m.verb != "note" {
@@ -207,20 +253,21 @@ final class Runner: ObservableObject {
             if how == "late" { usleep(150_000) }
             var failure: String?
             for e in events {
-                if isStopped { break }
-                if e.kind == "sleep" { nap(e.ms ?? 0) } else {
+                if power.isOff { break }
+                if e.kind == "sleep" { Self.nap(e.ms ?? 0, power) } else {
                     do { try poster.post(e) } catch {
                         failure = (error as? InputPoster.Failure)?.why ?? "\(error)"
                         break
                     }
                 }
             }
-            if failure != nil || isStopped { poster.releaseAll() }
+            if failure != nil || power.isOff { poster.releaseAll() }
             // The events reach their app after this returns.
             usleep(30_000)
             DispatchQueue.main.async { [self] in
+                // After a stop, the panel may belong to the next task already.
+                guard brain === asked, let asked, !power.isOff else { return }
                 onPosting(false)
-                guard brain === asked, let asked else { return }
                 if let failure {
                     asked.send(["type": "did", "how": "failed", "why": failure])
                 } else {
@@ -232,24 +279,12 @@ final class Runner: ObservableObject {
     }
 
     /// Sleep, and wake up early when the user stops the task.
-    private func nap(_ ms: UInt32) {
+    private static func nap(_ ms: UInt32, _ power: Switch) {
         var left = ms
-        while left > 0 && !isStopped {
+        while left > 0 && !power.isOff {
             let step = min(left, 50)
             usleep(step * 1000)
             left -= step
         }
-    }
-
-    private var isStopped: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return stopped
-    }
-
-    private func setStopped(_ on: Bool) {
-        lock.lock()
-        stopped = on
-        lock.unlock()
     }
 }

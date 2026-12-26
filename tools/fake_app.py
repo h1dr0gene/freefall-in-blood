@@ -32,6 +32,8 @@ def main() -> None:
     brain = subprocess.Popen([a.freefall, "session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def send(**message) -> None:
+        if message["type"] == "did":
+            print(json.dumps({"type": "answer", "how": message["how"]}))
         brain.stdin.write(json.dumps(message) + "\n")
         brain.stdin.flush()
 

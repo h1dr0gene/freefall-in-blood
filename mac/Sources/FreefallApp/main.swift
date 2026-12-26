@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) { runner.stop() }
+    func applicationWillTerminate(_ notification: Notification) { runner.shutDown() }
 
     private func show() {
         NSApp.activate()

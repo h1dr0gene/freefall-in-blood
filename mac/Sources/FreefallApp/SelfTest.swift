@@ -30,6 +30,7 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         Task { @MainActor in
             await pictures(folder)
+            await stops(folder)
             await everything(runner, folder)
             note(failed ? "RESULT: failed" : "RESULT: passed")
             try? report.joined(separator: "\n").write(to: folder.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
@@ -160,6 +161,88 @@ enum SelfTest {
             check("it types the same text", text.string == "bonjour", text.string)
         } else { check("the script ends", false) }
         try? FileManager.default.removeItem(atPath: a.folder)
+    }
+
+    // MARK: Nothing stays down, and stop means stop
+
+    /// Events that were written down instead of posted.
+    private final class Notebook {
+        private let lock = NSLock()
+        private var lines: [String] = []
+
+        var all: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return lines
+        }
+
+        func add(_ e: CGEvent) {
+            let names: [CGEventType: String] = [.keyDown: "key down", .keyUp: "key up", .flagsChanged: "modifier", .leftMouseDown: "mouse down", .leftMouseUp: "mouse up"]
+            lock.lock()
+            lines.append(names[e.type] ?? "event \(e.type.rawValue)")
+            lock.unlock()
+        }
+    }
+
+    /// A runner whose brain is a shell script, and whose events only go to the notebook.
+    private static func rehearsal(_ folder: URL, _ name: String, _ script: String) -> (Runner, Notebook)? {
+        let file = folder.appendingPathComponent("brain-\(name).sh")
+        guard (try? "#!/bin/sh\nread start\n\(script)\n".write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        let book = Notebook()
+        return (Runner(poster: InputPoster(deliver: book.add), brainProgram: file), book)
+    }
+
+    private static func act(_ outcome: String, _ event: String) -> String {
+        "echo '{\"type\":\"act\",\"outcome\":\"\(outcome)\",\"line\":\"test\",\"events\":[\(event)]}'"
+    }
+
+    @MainActor
+    private static func stops(_ folder: URL) async {
+        let task = Runner.Task(text: "test", provider: "none")
+        let text = #"{"kind":"unicode","text":"A"}"#
+        let holds = [("a key", #"{"kind":"key_down","key":"cmd","code":55}"#), ("the mouse", #"{"kind":"mouse_down","x":5,"y":5,"button":"left","clicks":1}"#)]
+
+        // Allowed, then stopped before the first event leaves, then another task at once.
+        if let (runner, book) = rehearsal(folder, "restart", act("score", text) + "\ncat > /dev/null") {
+            runner.start(task)
+            await until { if case .asking = runner.phase { true } else { false } }
+            runner.answer(yes: true)
+            await pause(30)
+            runner.stop()
+            runner.start(task)
+            await until { if case .asking = runner.phase { true } else { false } }
+            await pause(500)
+            check("a stopped task posts nothing after a quick restart", book.all.isEmpty, book.all.joined(separator: ", "))
+            var second = false
+            if case .asking = runner.phase { second = true }
+            runner.answer(yes: true)
+            await pause(500)
+            check("the next task still works", second && book.all.count == 2, book.all.joined(separator: ", "))
+            runner.stop()
+        } else { check("a pretend brain", false) }
+
+        for (what, down) in holds {
+            let ends = [("leaves", "exit 0"), ("fails", #"echo '{"type":"end","how":"error","text":"test"}'"# + "\ncat > /dev/null")]
+            for (how, last) in ends {
+                guard let (runner, book) = rehearsal(folder, "hold", act("run", down) + "\nread did\n" + last) else { return check("a pretend brain", false) }
+                runner.start(task)
+                await until { if case .ended = runner.phase { true } else { false } }
+                await pause(200)
+                check("\(what) is released when the brain \(how)", book.all.count == 2, book.all.joined(separator: ", "))
+            }
+            guard let (runner, book) = rehearsal(folder, "quit", act("run", down) + "\ncat > /dev/null") else { return check("a pretend brain", false) }
+            runner.start(task)
+            await until { !book.all.isEmpty }
+            runner.shutDown()
+            check("\(what) is released before the app quits", book.all.count == 2, book.all.joined(separator: ", "))
+        }
+        for name in ["restart", "hold", "quit"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent("brain-\(name).sh")) }
+    }
+
+    @MainActor
+    private static func until(_ ready: () -> Bool) async {
+        for _ in 0..<100 where !ready() { await pause(50) }
     }
 
     final class Counter: NSObject {
