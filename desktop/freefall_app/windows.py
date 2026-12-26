@@ -66,6 +66,13 @@ user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
 kernel32.OpenProcess.restype = w.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
 kernel32.CloseHandle.argtypes = [w.HANDLE]
+WindowProc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+user32.SetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int, ctypes.c_void_p]
+user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+user32.GetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int]
+user32.GetWindowLongPtrW.restype = ctypes.c_void_p
+user32.CallWindowProcW.argtypes = [ctypes.c_void_p, w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+user32.CallWindowProcW.restype = ctypes.c_ssize_t
 dwmapi.DwmGetWindowAttribute.argtypes = [w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD]
 
 
@@ -161,10 +168,31 @@ def _hwnd(window):
     return user32.GetAncestor(window.winfo_id(), 2)
 
 
+_kept: list = []  # Windows calls these for as long as their windows live.
+
+
+def _never_activate(hwnd) -> None:
+    """Tk activates a window that is clicked, whatever its style says."""
+    before = None
+
+    @WindowProc
+    def answer(hwnd, message, wide, long):
+        if message == 0x21:  # WM_MOUSEACTIVATE
+            return 3  # MA_NOACTIVATE: the click counts, the keyboard stays where it is.
+        return user32.CallWindowProcW(before, hwnd, message, wide, long)
+
+    before = user32.GetWindowLongPtrW(hwnd, -4)
+    _kept.append(answer)
+    user32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(answer, ctypes.c_void_p))
+
+
 def dress_panel(window) -> bool:
     """Never take the keyboard, and stay out of screenshots. False when it must be hidden for them."""
     hwnd = _hwnd(window)
     user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | 0x08000000 | 0x80)  # NOACTIVATE, TOOLWINDOW
+    if not getattr(window, "stays_inactive", False):
+        window.stays_inactive = True
+        _never_activate(hwnd)
     return bool(user32.SetWindowDisplayAffinity(hwnd, 0x11))  # EXCLUDEFROMCAPTURE
 
 
