@@ -232,7 +232,7 @@ final class VoiceDownload: NSObject, URLSessionDataDelegate {
 
 /// Click, speak, click again: the words are in the task field, where the user reads them before
 /// starting. The sound is read on this Mac (voice/ in the Blood program) and never leaves it. The same
-/// as desktop/deskmarshal_app/voice.py. Everything here is for the main thread.
+/// as desktop/actwell_app/voice.py. Everything here is for the main thread.
 final class Voice: ObservableObject {
     enum Phase { case idle, looking, offer, getting, recording, reading }
 
@@ -459,8 +459,8 @@ struct VoiceLine: View {
         case .offer:
             let size = Int((Double(voice.model.bytes ?? 0) / 1e7).rounded()) * 10
             VStack(alignment: .leading, spacing: 8) {
-                Text(t("To understand your voice, the app needs a download of \(size) MB, once. After that, your voice stays on this Mac: only the text goes to your model.",
-                       "Pour comprendre ta voix, l'app doit télécharger \(size) Mo, une seule fois. Ensuite, ta voix reste sur ce Mac : seul le texte va à ton modèle."))
+                Text(t("To understand your voice, the app needs a download of \(size) MB, once. After that, your voice stays on this Mac: only the text goes to the AI you chose.",
+                       "Pour comprendre ta voix, l'app doit télécharger \(size) Mo, une seule fois. Ensuite, ta voix reste sur ce Mac : seul le texte va à l'IA que tu as choisie."))
                 HStack {
                     Button(t("Download", "Télécharger")) { voice.getModel() }.buttonStyle(.borderedProminent)
                     Button(t("Not now", "Pas maintenant")) { voice.cancel() }

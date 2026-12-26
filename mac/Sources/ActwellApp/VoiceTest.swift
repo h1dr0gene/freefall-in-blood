@@ -1,9 +1,10 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 
 /// `--voice-test FOLDER` checks the microphone button of the real app with recorded voices
 /// (fixtures/voice, whose folder is VOICE_TEST_SOUNDS), and a task that was dictated, with the
-/// pretend model at DESKMARSHAL_TEST_MODEL. It writes `report.txt` and pictures to FOLDER, and exits
+/// pretend model at ACTWELL_TEST_MODEL. It writes `report.txt` and pictures to FOLDER, and exits
 /// with 1 when something failed.
 ///
 /// With VOICE_TEST_PLAYER, a program that plays a file into the default microphone (see
@@ -45,8 +46,14 @@ enum VoiceTest {
 
     static func run(runner: Runner, window: NSWindow, folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // As if the first launch was done, and without the user's own settings.
+        let name = "voice-test"
+        let store = UserDefaults(suiteName: name) ?? .standard
+        store.set("ollama", forKey: "provider")
+        window.contentView = NSHostingView(rootView: MainView(runner: runner, choice: Choice(store: store)))
         Task { @MainActor in
             await everything(runner, window, folder)
+            store.removePersistentDomain(forName: name)
             note(failed ? "RESULT: failed" : "RESULT: passed")
             try? (report.joined(separator: "\n") + "\n").write(to: folder.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
             exit(failed ? 1 : 0)
@@ -166,6 +173,10 @@ enum VoiceTest {
         picture(window, "voice-text", folder)
         check("no sound is left on the disk", !FileManager.default.fileExists(atPath: recording))
 
+        FileManager.default.createFile(atPath: recording, contents: Data("RIFF".utf8))
+        _ = VoiceAnswer.ask("forget")
+        check("what a crash left is removed at the next start", !FileManager.default.fileExists(atPath: recording))
+
         guard CGPreflightPostEventAccess() else { return note("not allowed: the Esc key and a whole task") }
         for what in ["listening", "reading"] {
             empty(window)
@@ -185,7 +196,7 @@ enum VoiceTest {
             check("Esc while \(what) throws the sound away", stopped && text.isEmpty && !FileManager.default.fileExists(atPath: recording), text)
         }
 
-        guard Screen.isAllowed, let address = environment["DESKMARSHAL_TEST_MODEL"] else { return note("not tested: a dictated task (no screen or no pretend model)") }
+        guard Screen.isAllowed, let address = environment["ACTWELL_TEST_MODEL"] else { return note("not tested: a dictated task (no screen or no pretend model)") }
         // The app hides during a task. What the pretend model clicks and types lands in this window.
         let bounds = CGDisplayBounds(CGMainDisplayID())
         let scale: CGFloat = max(1, max(bounds.width, bounds.height) / CGFloat(Screen.longestSide))

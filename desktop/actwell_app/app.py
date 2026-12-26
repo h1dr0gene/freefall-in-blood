@@ -7,11 +7,13 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
+from . import views
+from .connect import Connect
 from .poster import Poster
 from .runner import Runner, Task
 from .settings import Settings
-from .views import AutomationsTab, Panel, SettingsTab, TaskTab, style
-from .voice import Voice
+from .views import AutomationsTab, Panel, SettingsTab, TaskTab, open_outside, style
+from .voice import Voice, ask_brain
 from .words import t
 
 if sys.platform == "win32":
@@ -25,12 +27,12 @@ class App:
         self.system = system
         self.settings = settings or Settings()
         self.jobs: queue.Queue = queue.Queue()
-        self.root = tk.Tk(className="Deskmarshal")
+        self.root = tk.Tk(className="Actwell")
         self.root.withdraw()
-        self.root.title("Deskmarshal")
+        self.root.title("Actwell")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         style(self.root)
-        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "deskmarshal.png"
+        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "actwell.png"
         self.icon = tk.PhotoImage(master=self.root, file=str(icon))
         self.root.iconphoto(True, self.icon)
         dots = self.root.winfo_fpixels("1i") / 96
@@ -43,19 +45,42 @@ class App:
         self.panel.WIDE = round(360 * dots)
         self.voice = Voice(self.jobs.put, system.EscapeWatch)
         self.root.bind("<Escape>", lambda _: self.voice.is_open and self.voice.cancel())
+        self.open_outside = open_outside
         self.tabs = ttk.Notebook(self.root)
         self.task = TaskTab(self.tabs, self)
         self.automations = AutomationsTab(self.tabs, self)
         self.setup = SettingsTab(self.tabs, self)
         for tab, title in ((self.task, t("Task", "Tâche")), (self.automations, t("Automations", "Automatisations")), (self.setup, t("Settings", "Réglages"))):
             self.tabs.add(tab, text=title)
-        self.tabs.pack(fill="both", expand=True)
+        self.welcome = None
+        if self.settings.ready:
+            self.tabs.pack(fill="both", expand=True)
+        else:
+            self.greet()
         self.tabs.bind("<<NotebookTabChanged>>", lambda _: self.tabs.index("current") == 1 and self.automations.reload())
         self.runner.on_change = self.changed
         self.runner.on_start = self.started
         self.runner.on_end = self.ended
         self.runner.on_posting = lambda on: system.click_through(self.panel, on)
         self._work()
+
+    def greet(self) -> None:
+        """The first launch: only one question on the window."""
+        self.welcome = ttk.Frame(self.root, padding=28)
+        self.welcome.pack(fill="both", expand=True)
+        choice = Connect(self.welcome, self, views, self.greeted, welcome=True)
+        choice.pack(fill="both", expand=True)
+        self.first_choice = choice
+        choice.look_around()
+
+    def greeted(self) -> None:
+        self.welcome.destroy()
+        self.welcome = None
+        self.setup.connect.show("ready")
+        self.tabs.pack(fill="both", expand=True)
+        self.tabs.select(self.task)
+        self.front()
+        self.task.entry.focus_set()
 
     def _work(self) -> None:
         """Run what other threads left for the window."""
@@ -122,6 +147,9 @@ class App:
     def quit(self) -> None:
         self.voice.cancel()
         self.runner.shut_down()
+        for choice in (self.welcome and self.first_choice, self.setup.connect):
+            if choice:
+                choice.cancel()
         self.root.destroy()
 
 
@@ -131,5 +159,6 @@ def main() -> None:
 
         sys.exit(selftest.run(sys.argv[sys.argv.index("--self-test") + 1]))
     app = App()
+    app.in_background(lambda: ask_brain("forget"), lambda _: None)
     app.front()
     app.root.mainloop()

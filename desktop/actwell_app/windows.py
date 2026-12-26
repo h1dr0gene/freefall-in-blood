@@ -17,7 +17,7 @@ dwmapi = ctypes.WinDLL("dwmapi")
 user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
-# Marks the events that Deskmarshal posts, so that Esc from the model is not Esc from the user.
+# Marks the events that Actwell posts, so that Esc from the model is not Esc from the user.
 MARK = 0x46524545
 
 KEYS = {
@@ -215,7 +215,7 @@ def click_through(window, on: bool) -> None:
 
 
 class EscapeWatch:
-    """Calls `pressed` when the user, not Deskmarshal, presses Esc."""
+    """Calls `pressed` when the user, not Actwell, presses Esc."""
 
     def __init__(self, pressed):
         self.thread_id = 0
@@ -251,5 +251,5 @@ class EscapeWatch:
 
 
 def why_not() -> str:
-    """Why Deskmarshal cannot work here, or ""."""
+    """Why Actwell cannot work here, or ""."""
     return ""

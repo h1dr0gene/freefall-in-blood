@@ -1,4 +1,4 @@
-namespace deskmarshal.py
+namespace actwell.py
 
 test "lower follows Python" {
     assert lower("CMD") == "cmd"

@@ -26,21 +26,21 @@ enum Screen {
 
     static var isAllowed: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// `withDeskmarshal` is for the self-test only: otherwise the model never sees this app.
-    static func shoot(withDeskmarshal: Bool = false) async throws -> Shot {
+    /// `withActwell` is for the self-test only: otherwise the model never sees this app.
+    static func shoot(withActwell: Bool = false) async throws -> Shot {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
-            throw Failure(why: t("Deskmarshal may not record the screen: allow it in System Settings, Privacy & Security, Screen Recording",
-                                 "Deskmarshal n'a pas le droit de voir l'écran : autorise-le dans Réglages Système, Confidentialité et sécurité, Enregistrement de l'écran"))
+            throw Failure(why: t("Actwell may not record the screen: allow it in System Settings, Privacy & Security, Screen Recording",
+                                 "Actwell n'a pas le droit de voir l'écran : autorise-le dans Réglages Système, Confidentialité et sécurité, Enregistrement de l'écran"))
         }
         let id = CGMainDisplayID()
         guard let display = content.displays.first(where: { $0.displayID == id }) ?? content.displays.first else {
             throw Failure(why: t("no display", "aucun écran"))
         }
         let me = ProcessInfo.processInfo.processIdentifier
-        let hidden = content.applications.filter { hiddenApps.contains($0.bundleIdentifier) || ($0.processID == me && !withDeskmarshal) }
+        let hidden = content.applications.filter { hiddenApps.contains($0.bundleIdentifier) || ($0.processID == me && !withActwell) }
         let filter = SCContentFilter(display: display, excludingApplications: hidden, exceptingWindows: [])
         let bounds = CGDisplayBounds(display.displayID)
         let scale = min(1, longestSide / max(bounds.width, bounds.height))

@@ -1,0 +1,59 @@
+namespace actwell.agent
+
+/// The outcome of each line, without a question to anybody: what an automation on its own meets.
+fn judged(platform: actwell.gate.Platform, lines: str) -> str fails { actwell.gate.BadPattern, actwell.lines.NoFrameSize } {
+    let s = Session.new("x", 6, platform, .Pixels, 1440, 900)?
+    let out: str = ""
+    for a in s.hear("$lines\n") {
+        if !out.is_empty() { out.push(" ") }
+        out.push(a.outcome)
+    }
+    out
+}
+
+test "a refused command is refused in pieces too" {
+    assert judged(.Linux, "type \"rm -r\"\ntype \"f ~/x\"\npress enter")? == "score refuse score"
+    assert judged(.Linux, "type \"su\"\nclick 5 5\ntype \"do reboot\"")? == "score score refuse"
+    assert judged(.Macos, "type \"rm\"\npress space\ntype \"-rf ~/x\"")? == "score score refuse"
+    assert judged(.Macos, "type \"sud\"\npress o\ntype \" reboot\"")? == "score refuse score"
+    // A shell reads on after a backslash.
+    assert judged(.Linux, "type \"rm -r\\\\\"\npress return\ntype \"f ~/x\"")? == "score score refuse"
+    // Over two turns.
+    let s = Session.new("x", 6, .Linux, .Pixels, 1440, 900)?
+    let _ = s.hear("type \"rm -r\"\n")
+    let _ = s.end_turn(false)?
+    assert s.hear("type \"f ~/x\"\n")[0].outcome == "refuse"
+}
+
+test "Return asks when the field holds more than the last text" {
+    assert judged(.Linux, "type \"weather\"\npress return")? == "score score"
+    assert judged(.Linux, "type \"a\"\ntype \"b\"\npress return\ntype \"c\"\npress return")? == "score score ask score score"
+    assert judged(.Linux, "type \"m -rf ~/x\"\npress home\npress r\npress return")? == "score run score ask"
+    assert judged(.Linux, "type \"a\"\npress ctrl+v\npress return")? == "score score ask"
+    assert judged(.Linux, "type \"a\"\ntype \"b\"\npress ctrl+j")? == "score score ask"
+    assert judged(.Linux, "type \"a\"\ntype \"b\"\nhold return")? == "score score ask"
+    assert judged(.Linux, "type \"a\"\nclick 5 5 middle\npress return")? == "score score ask"
+    // Too long to remember whole: from then on, Return always asks.
+    let long: str = ""
+    for _ in 0..1100 { long.push(" ") }
+    assert judged(.Linux, "type \"$long\"\npress return\ntype \"$long\"\npress return\ntype \"x\"\npress return")? == "score score score ask score ask"
+}
+
+test "Shift and Delete ask on every PC" {
+    for p in [actwell.gate.Platform.Linux, actwell.gate.Platform.Windows] {
+        assert judged(p, "press shift+delete")? == "ask"
+        assert judged(p, "press shift+del")? == "ask"
+    }
+}
+
+test "in a live session, pieces are judged together after a yes" {
+    let l = live()?
+    let log: str = ""
+    for line in ["type \"rm -r\"\n", "type \"f ~/x\"\n"] {
+        l.hear(line, { s =>
+            log.push("${s.answer.outcome} ")
+            Reply.Ran
+        })
+    }
+    assert log == "score refuse "
+}

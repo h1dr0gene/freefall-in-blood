@@ -3,6 +3,11 @@ on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Replace the public test version
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -39,7 +44,17 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          tools/try_session.sh evidence/deskmarshal 2>&1 | tee evidence/session.log
+          tools/try_session.sh evidence/actwell 2>&1 | tee evidence/session.log
+      - name: Every kind of model, with a pretend server
+        shell: bash
+        run: |
+          set -o pipefail
+          tools/try_models.sh evidence/actwell 2>&1 | tee evidence/models.log
+      - name: The real services refuse a made-up key, and ChatGPT asks to sign in
+        shell: bash
+        run: |
+          set -o pipefail
+          tools/try_setup.sh evidence/actwell 2>&1 | tee evidence/setup.log
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -70,24 +85,16 @@ jobs:
       - name: Build the app
         run: mac/bundle.sh
       - name: Pack the app
-        run: ditto -c -k --keepParent mac/build/Deskmarshal.app Deskmarshal-Mac.zip
-      - name: Try it on this Mac
-        timeout-minutes: 5
-        run: tools/try_mac_app.sh mac/build/Deskmarshal.app evidence
-      - name: A microphone that only exists here
-        continue-on-error: true
-        timeout-minutes: 4
+        run: mac/package.sh
+      - name: Install it as a user does, and try it
+        timeout-minutes: 6
         run: |
-          brew install --quiet blackhole-2ch switchaudio-osx
-          sudo killall coreaudiod
-          sleep 5
-          SwitchAudioSource -a
-          SwitchAudioSource -t input -s "BlackHole 2ch"
-          SwitchAudioSource -t output -s "BlackHole 2ch"
-          echo "VOICE_TEST_PLAYER=/usr/bin/afplay" >> "$GITHUB_ENV"
-      - name: Try the voice on this Mac
-        timeout-minutes: 10
-        run: tools/try_mac_voice.sh mac/build/Deskmarshal.app evidence/voice
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/image" Actwell-Mac.dmg
+          ls -l "$RUNNER_TEMP/image"
+          ditto "$RUNNER_TEMP/image/Actwell.app" /Applications/Actwell.app
+          hdiutil detach -quiet "$RUNNER_TEMP/image" || true
+          codesign --verify --strict /Applications/Actwell.app
+          tools/try_mac_app.sh /Applications/Actwell.app evidence
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -96,8 +103,48 @@ jobs:
         with:
           name: Mac-app
           path: |
-            Deskmarshal-Mac.zip
+            Actwell-Mac.dmg
             evidence
+  # Apart: it installs programs that nobody pinned, which must never touch the app that is published.
+  mac-voice:
+    name: Voice on a Mac
+    needs: mac-app
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the app that was built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n Mac-app -D built
+          shasum -a 256 built/Actwell-Mac.dmg
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/image" built/Actwell-Mac.dmg
+          ditto "$RUNNER_TEMP/image/Actwell.app" /Applications/Actwell.app
+          hdiutil detach -quiet "$RUNNER_TEMP/image" || true
+      - name: A microphone that only exists here
+        timeout-minutes: 5
+        run: |
+          brew install --quiet blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod
+          sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - name: Try the voice, through that microphone
+        timeout-minutes: 10
+        run: |
+          VOICE_TEST_PLAYER=/usr/bin/afplay tools/try_mac_voice.sh /Applications/Actwell.app evidence/voice
+          grep -q "played into" evidence/voice/report.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Mac-voice
+          path: evidence
   desktop-app:
     name: App for ${{ matrix.name }}
     strategy:
@@ -124,38 +171,54 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv binutils xvfb openbox pulseaudio pulseaudio-utils
       - name: Build the app
         run: desktop/bundle.sh
-      - name: Try it on Linux
+      - name: Pack the app
+        run: |
+          if [ "$RUNNER_OS" = Windows ] && [ ! -e "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup --no-progress -y; fi
+          desktop/package.sh "0.1.$GITHUB_RUN_NUMBER"
+          ls -l Actwell-*
+      - name: Install it as a user does on Linux, and try it
         if: runner.os == 'Linux'
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          tar -C desktop/dist -czf Deskmarshal-Linux.tar.gz Deskmarshal
-          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal'
-      - name: Try it on Windows
+          sudo apt-get install -y -qq ./Actwell-Linux.deb desktop-file-utils
+          desktop-file-validate /usr/share/applications/actwell.desktop
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence /opt/actwell/Actwell'
+      - name: Install it as a user does on Windows, and try it
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          powershell -Command "Compress-Archive -Path desktop/dist/Deskmarshal -DestinationPath Deskmarshal-Windows.zip"
-          tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal.exe
+          MSYS2_ARG_CONV_EXCL="*" ./Actwell-Windows-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES
+          app="$(cygpath "$LOCALAPPDATA")/Programs/Actwell"
+          ls "$app" "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Actwell.lnk"
+          tools/try_desktop_app.sh evidence "$app/Actwell.exe"
+          MSYS2_ARG_CONV_EXCL="*" "$app/unins000.exe" /VERYSILENT
+          for _ in $(seq 20); do [ -e "$app/Actwell.exe" ] || break; sleep 1; done
+          [ ! -e "$app/Actwell.exe" ]
+      - name: The real services refuse a made-up key, and ChatGPT asks to sign in
+        if: runner.os == 'Windows'
+        run: |
+          set -o pipefail
+          tools/try_setup.sh desktop/dist/Actwell/actwell-brain.exe 2>&1 | tee evidence/setup.log
       - name: Try the voice on Linux, through a microphone that only exists here
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
           pulseaudio --start --exit-idle-time=-1
-          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_voice.sh evidence/voice desktop/dist/Deskmarshal/Deskmarshal'
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_voice.sh evidence/voice /opt/actwell/Actwell'
           grep -q "played into" evidence/voice/report.txt
       - name: Try the voice on Windows
         if: runner.os == 'Windows'
         timeout-minutes: 10
-        run: tools/try_voice.sh evidence/voice desktop/dist/Deskmarshal/Deskmarshal.exe
+        run: tools/try_voice.sh evidence/voice desktop/dist/Actwell/Actwell.exe
       - name: Without a sign-in, the real Codex is found and says so
         run: |
           # Where npm puts it on a user's Windows.
           if [ "$RUNNER_OS" = Windows ]; then export NPM_CONFIG_PREFIX="$APPDATA\\npm"; fi
           npm install --silent -g @openai/codex@0.180.0
           find "$(npm root -g)" -name "codex*" -path "*bin*" -size +1000k
-          if [ "$RUNNER_OS" = Linux ]; then export DESKMARSHAL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
+          if [ "$RUNNER_OS" = Linux ]; then export ACTWELL_CODEX_BIN="$(npm root -g)/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"; fi
           python3 -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))" || python -c "import base64; open('one.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))"
-          desktop/dist/Deskmarshal/deskmarshal-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
+          desktop/dist/Actwell/actwell-brain run --provider chatgpt:default --image one.png --text hello > evidence/codex.txt 2>&1 || true
           cat evidence/codex.txt
           grep -q "Codex is not signed in" evidence/codex.txt
       - name: Seal the evidence
@@ -166,13 +229,14 @@ jobs:
         with:
           name: ${{ matrix.name }}-app
           path: |
-            Deskmarshal-*
+            Actwell-*
             evidence
   # Together, so that the three apps are always the same version.
   publish:
     name: Publish the test version
-    needs: [blood-linux, blood-mac, desktop-app, mac-app]
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur'
+    needs: [blood-linux, blood-mac, desktop-app, mac-app, mac-voice]
+    # Only when a person starts it, with the box ticked. A push never publishes.
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: publish
@@ -186,19 +250,14 @@ jobs:
     steps:
       - name: Put the apps in the test version
         run: |
-          printf 'Deskmarshal for Mac, Windows and Linux. They are replaced together when a change passes every test: the SHA256SUMS files say from which commit, and the evidence files hold what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
-          # Until the version with the old name has been tried.
-          if [ "$(date -u +%s)" -lt "$(date -u -d '2026-12-26 09:00' +%s)" ]; then
-            echo "::warning::Not published yet."
-            exit 0
-          fi
+          printf 'Actwell for Mac, Windows and Linux. They are replaced together when a change passes every test: the SHA256SUMS files say from which commit, and the evidence files hold what the tests saw.\n\nThis is a test version, and it is not signed: macOS and Windows warn before they open it. How to install it: https://github.com/%s/blob/%s/INSTALL.md\n' "$GH_REPO" "$GITHUB_REF_NAME" > notes.md
           gh release view preview > /dev/null 2>&1 || gh release create preview --prerelease --target "$GITHUB_SHA" --title "Test version" --notes-file notes.md
           # Everything is here before anything is replaced.
           for app in $APPS; do
             gh run download "$GITHUB_RUN_ID" -n "$app-app" -D "$app"
-            (cd "$app" && zip -qr "../evidence-Deskmarshal-$app.zip" evidence)
-            mv "$app"/Deskmarshal-* .
-            { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum "Deskmarshal-$app".* "evidence-Deskmarshal-$app.zip"; } | tee "SHA256SUMS-Deskmarshal-$app"
+            (cd "$app" && zip -qr "../evidence-Actwell-$app.zip" evidence)
+            mv "$app"/Actwell-* .
+            { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum "Actwell-$app"* "evidence-Actwell-$app.zip"; } | tee "SHA256SUMS-Actwell-$app"
           done
-          gh release upload preview --clobber Deskmarshal-*.* evidence-*.zip SHA256SUMS-*
+          gh release upload preview --clobber Actwell-*.* evidence-*.zip SHA256SUMS-*
           gh release edit preview --notes-file notes.md

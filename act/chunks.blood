@@ -1,5 +1,5 @@
 /// Text cut into the pieces that typing sends.
-namespace deskmarshal.act
+namespace actwell.act
 
 /// The most UTF-16 units that macOS takes in one event of typed text.
 pub const TYPE_CHUNK: u64 = 20
@@ -7,7 +7,7 @@ pub const TYPE_CHUNK: u64 = 20
 const JOINER: u32 = 0x200D
 
 fn joins_previous(c: u32) -> bool {
-    c == JOINER || c == 0xFE0E || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF) || deskmarshal.py.is_combining(c)
+    c == JOINER || c == 0xFE0E || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF) || actwell.py.is_combining(c)
 }
 
 fn is_regional(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
@@ -30,7 +30,7 @@ fn glyph_end(cs: [u32], i: u64) -> u64 {
 /// Cut `text` into pieces of at most `limit` UTF-16 units, between glyphs. Only a glyph that is
 /// longer than the limit by itself is split.
 pub fn type_chunks(text: str, limit: u64) -> Vec<str> {
-    let cs = deskmarshal.py.chars(text)
+    let cs = actwell.py.chars(text)
     let out: Vec<str> = []
     let from: u64 = 0
     let at: u64 = 0
@@ -39,19 +39,19 @@ pub fn type_chunks(text: str, limit: u64) -> Vec<str> {
         let whole = units(cs.view_of()[at..end]) <= limit
         // A glyph that is too long starts its own piece, then goes one character at a time.
         if from < at && (!whole || units(cs.view_of()[from..end]) > limit) {
-            out.push(deskmarshal.py.text(cs.view_of()[from..at]))
+            out.push(actwell.py.text(cs.view_of()[from..at]))
             from = at
         }
         if !whole {
             for i in at..end {
                 if from < i && units(cs.view_of()[from..i + 1]) > limit {
-                    out.push(deskmarshal.py.text(cs.view_of()[from..i]))
+                    out.push(actwell.py.text(cs.view_of()[from..i]))
                     from = i
                 }
             }
         }
         at = end
     }
-    if from < at { out.push(deskmarshal.py.text(cs.view_of()[from..at])) }
+    if from < at { out.push(actwell.py.text(cs.view_of()[from..at])) }
     out
 }

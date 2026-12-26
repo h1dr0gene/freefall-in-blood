@@ -15,18 +15,23 @@ struct BrainMessage: Decodable {
     var events: [InputEvent]?
     var can_save, can_code: Bool?
     var automation: Automation?
+    // From `setup`.
+    var url, provider, model, local: String?
+    var models: [String]?
+    var done, all: Int?
+    var chatgpt: Bool?
 }
 
 /// The Blood program, inside the app.
 enum Brain {
     static var executable: URL {
-        if let path = ProcessInfo.processInfo.environment["DESKMARSHAL_BRAIN"] { return URL(fileURLWithPath: path) }
-        return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/deskmarshal-brain")
+        if let path = ProcessInfo.processInfo.environment["ACTWELL_BRAIN"] { return URL(fileURLWithPath: path) }
+        return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/actwell-brain")
     }
 
     /// What the brain gets of the environment, and the key of the chosen provider.
     static func environment(_ secrets: [String: String]) -> [String: String] {
-        let kept = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "CODEX_HOME", "DESKMARSHAL_CODEX_BIN", "__CF_USER_TEXT_ENCODING"]
+        let kept = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "CODEX_HOME", "ACTWELL_CODEX_BIN", "__CF_USER_TEXT_ENCODING"]
         var env = ProcessInfo.processInfo.environment.filter { kept.contains($0.key) }
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         return env.merging(secrets) { $1 }
@@ -48,17 +53,17 @@ enum Brain {
     }
 }
 
-/// A running `deskmarshal session`. Messages come on the main queue.
+/// A running `actwell session` or `actwell setup`. Messages come on the main queue.
 final class BrainProcess {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private let writing = DispatchQueue(label: "deskmarshal.brain.write")
+    private let writing = DispatchQueue(label: "actwell.brain.write")
 
     /// `onEnd` runs once, after the last message.
-    func start(_ program: URL, secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
+    func start(_ program: URL, arguments: [String] = ["session"], secrets: [String: String], onMessage: @escaping (BrainMessage) -> Void, onEnd: @escaping () -> Void) throws {
         process.executableURL = program
-        process.arguments = ["session"]
+        process.arguments = arguments
         process.environment = Brain.environment(secrets)
         process.standardInput = input
         process.standardOutput = output

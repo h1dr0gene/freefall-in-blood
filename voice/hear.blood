@@ -1,5 +1,5 @@
 /// The model that reads speech, and the program that runs it (sherpa-onnx, beside this one).
-namespace deskmarshal.voice
+namespace actwell.voice
 
 /// NVIDIA's Parakeet v3, for 25 European languages, which it tells apart by itself. License: CC BY 4.0.
 const NAME: str = "parakeet-v3"
@@ -21,7 +21,7 @@ const SECONDS: u64 = 1_000_000_000
 fn root() -> str needs { std.sys.Env } fails { NotHeard } {
     let home = std.sys.home_dir() ?? ""
     if home.is_empty() { fail NotHeard { why: .Failed, detail: "there is no home folder" } }
-    "$home/.deskmarshal/voice"
+    "$home/.actwell/voice"
 }
 
 fn is_ready(folder: str) -> bool needs { std.sys.Fs } {
@@ -59,6 +59,12 @@ fn engine() -> str needs { std.sys.Fs, std.sys.Process } fails { NotHeard } {
     path
 }
 
+/// Remove a recording that a crash left behind. An app does this when it starts.
+pub fn forget() -> bool needs { std.sys.Fs, std.sys.Env } fails { NotHeard } {
+    std.sys.Fs.remove("${root()?}/$RECORDING") catch { _ => return false }
+    true
+}
+
 /// The text of the recording, which is removed whatever happens.
 pub fn hear() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NotHeard } {
     let top = root()?
@@ -89,6 +95,6 @@ pub fn hear() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { 
 
 fn last_line(text: str) -> str {
     let last: str = ""
-    for line in std.text.split(text, "\n") { if !deskmarshal.py.strip(line).is_empty() { last = deskmarshal.py.strip(line) } }
-    deskmarshal.py.prefix(last, 300)
+    for line in std.text.split(text, "\n") { if !actwell.py.strip(line).is_empty() { last = actwell.py.strip(line) } }
+    actwell.py.prefix(last, 300)
 }

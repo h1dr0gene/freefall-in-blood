@@ -1,10 +1,10 @@
-namespace deskmarshal.agent
+namespace actwell.agent
 
-fn screen() -> deskmarshal.act.Mapping {
-    deskmarshal.act.Mapping { shot_w: 1440, shot_h: 900, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
+fn screen() -> actwell.act.Mapping {
+    actwell.act.Mapping { shot_w: 1440, shot_h: 900, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
 }
 
-fn live() -> Live fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize } { Live.new("x", 6, .Macos, .Pixels, screen())? }
+fn live() -> Live fails { actwell.gate.BadPattern, actwell.lines.NoFrameSize } { Live.new("x", 6, .Macos, .Pixels, screen())? }
 
 /// What the app would see: the outcome, the line and the kinds of its events.
 fn seen(s: Step) -> str {

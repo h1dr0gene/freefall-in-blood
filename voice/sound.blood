@@ -4,7 +4,7 @@
 /// sound is worth reading, which program and which model read it, and what the text may hold. No sound
 /// leaves the computer. The text is only shown in the task field: the user reads it and starts the
 /// task, which then goes through the same rules as one that was typed.
-namespace deskmarshal.voice
+namespace actwell.voice
 
 /// What the window must record: 16-bit samples, one channel.
 pub const RATE: u64 = 16_000
@@ -104,11 +104,11 @@ pub fn words_of(answer: str) -> str fails { NotHeard } {
         let v = std.json.decode<std.json.Value>(line) catch { _ => .Null }
         let .Some(said) = v.get_view("text") else { continue }
         let plain: Vec<u32> = []
-        for c in deskmarshal.py.chars(said.to_owned().as_str() ?? "") {
-            if deskmarshal.py.is_space(c) { plain.push(' ') } else if deskmarshal.py.is_printable_char(c) { plain.push(c) }
+        for c in actwell.py.chars(said.to_owned().as_str() ?? "") {
+            if actwell.py.is_space(c) { plain.push(' ') } else if actwell.py.is_printable_char(c) { plain.push(c) }
         }
-        let text = deskmarshal.py.strip(deskmarshal.py.squash(deskmarshal.py.text(plain)))
-        for c in deskmarshal.py.chars(text) { if deskmarshal.py.is_word(c) { return text } }
+        let text = actwell.py.strip(actwell.py.squash(actwell.py.text(plain)))
+        for c in actwell.py.chars(text) { if actwell.py.is_word(c) { return text } }
         fail not_heard(.NoWords)
     }
     fail NotHeard { why: .Failed, detail: "the speech program gave no answer" }

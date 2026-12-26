@@ -13,4 +13,4 @@ python3 "$here/fake_model.py" 8019 > /dev/null 2>&1 &
 model=$!
 trap 'kill $model 2>/dev/null' EXIT
 sleep 1
-VOICE_TEST_SOUNDS="$here/../fixtures/voice" DESKMARSHAL_TEST_MODEL="http://127.0.0.1:8019/v1" "$1/Contents/MacOS/Deskmarshal" --voice-test "$2"
+VOICE_TEST_SOUNDS="$here/../fixtures/voice" ACTWELL_TEST_MODEL="http://127.0.0.1:8019/v1" "$1/Contents/MacOS/Actwell" --voice-test "$2"

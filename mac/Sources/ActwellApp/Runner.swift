@@ -46,7 +46,7 @@ final class Runner: ObservableObject {
         var provider: String
         var baseURL = ""
         var secrets: [String: String] = [:]
-        /// Clicks and typing run without a question. What sends, deletes or closes still asks.
+        /// Clicks and typing run without a question. Risky shortcuts and texts that gate/ knows still ask.
         var allowRoutine = false
     }
 
@@ -57,15 +57,15 @@ final class Runner: ObservableObject {
     /// The app's windows follow the task.
     var onStart: () -> Void = {}
     var onEnd: () -> Void = {}
-    /// Around the events that are posted, so that they never land on Deskmarshal's own panel.
+    /// Around the events that are posted, so that they never land on Actwell's own panel.
     var onPosting: (Bool) -> Void = { _ in }
     /// For the self-test, which has only its own window to look at.
-    var showsDeskmarshal = false
+    var showsActwell = false
 
     private var brain: BrainProcess?
     private let poster: InputPoster
     private let brainProgram: URL
-    private let posting = DispatchQueue(label: "deskmarshal.post", qos: .userInteractive)
+    private let posting = DispatchQueue(label: "actwell.post", qos: .userInteractive)
     private var power = Switch()
 
     var isBusy: Bool {
@@ -221,7 +221,7 @@ final class Runner: ObservableObject {
             try? await _Concurrency.Task.sleep(for: .milliseconds(first ? 400 : 800))
             guard self.brain === asked, asked != nil else { return }
             do {
-                let shot = try await Screen.shoot(withDeskmarshal: self.showsDeskmarshal)
+                let shot = try await Screen.shoot(withActwell: self.showsActwell)
                 guard self.brain === asked else { return }
                 self.brain?.send([
                     "type": "frame", "image": shot.jpeg.base64EncodedString(),

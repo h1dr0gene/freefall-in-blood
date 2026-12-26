@@ -1,5 +1,5 @@
 /// Which recordings are read, and what becomes text.
-namespace deskmarshal.voice
+namespace actwell.voice
 
 fn wav(rate: u64, channels: u64, seconds_10: u64, loud: u64) -> std.bytes.Bytes {
     let count = rate * seconds_10 / 10 * channels

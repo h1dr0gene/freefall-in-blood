@@ -1,6 +1,6 @@
 /// Every line, reply and key name in Freefall's own fixture, checked against what its Python brain
 /// answered. `fixtures/lines_cases.json.gz` is the file the original ships for its Rust port.
-namespace deskmarshal.lines
+namespace actwell.lines
 
 /// Same JSON, whatever the order of the keys.
 fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
@@ -299,7 +299,7 @@ test "line templates read every swept character as Python does" {
                 for k in 0..width { want = want * 64 + digit64(code.byte(j * width + k)) }
                 let c: str = ""
                 c.push_scalar(domain[j])
-                let shown = deskmarshal.py.repr(c)
+                let shown = actwell.py.repr(c)
                 let escaped = shown[1..shown.len() - 1].clone()
                 let line = template.replace("{}", c)
                 let got = marked(projected(parse_line(line, bounds, 0, sample, false)), c, escaped)

@@ -1,7 +1,7 @@
 Package {
-    name: "deskmarshal"
+    name: "actwell"
     version: "0.1.0"
-    entry: "deskmarshal.main"
+    entry: "actwell.main"
     toolchain: "0.0.23"
     deps: [
         Dep { name: "regex", source: .Blood }

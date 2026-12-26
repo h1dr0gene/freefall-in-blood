@@ -88,7 +88,9 @@ class VoiceTest(SelfTest):
                 self.check("this computer has no microphone, and the real recorder says so", str(e) in ("no_mic", "no_recorder"), e)
             v.microphone = PretendMicrophone
         app.runner.poster.device.stopped = lambda: False
-        app.front()
+        # As if the first launch was done.
+        app.settings.provider = "ollama"
+        app.greeted()
         app.root.geometry("+40+40")
         self.pause(1)
         self.grab("voice-button", app.root)
@@ -131,6 +133,11 @@ class VoiceTest(SelfTest):
         self.grab("voice-text", app.root)
         self.check("no sound is left on the disk", not Path(v.model["recording"]).exists())
 
+        left = Path(v.model["recording"])
+        left.write_bytes(b"RIFF")
+        voice.ask_brain("forget")
+        self.check("what a crash left is removed at the next start", not left.exists())
+
         # The words go where the cursor is.
         entry = app.task.entry
         entry.delete("1.0", "end")
@@ -168,9 +175,9 @@ class VoiceTest(SelfTest):
             self.grab("voice-no-microphone", app.root)
 
         # A dictated task has the same rules, and Esc stops it.
-        model = os.environ.get("DESKMARSHAL_TEST_MODEL")
+        model = os.environ.get("ACTWELL_TEST_MODEL")
         if not model:
-            return self.note("no session: DESKMARSHAL_TEST_MODEL is not set")
+            return self.note("no session: ACTWELL_TEST_MODEL is not set")
         app.settings.model = lambda: {"provider": "vllm:test", "base_url": model}
         r = app.runner
         for alone in (True, False):

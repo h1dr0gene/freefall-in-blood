@@ -33,6 +33,6 @@ fi
 code=0
 sounds="$here/../fixtures/voice"
 if [ "${OS:-}" = Windows_NT ]; then sounds="$(cygpath -w "$sounds")"; fi
-VOICE_TEST_SOUNDS="$sounds" DESKMARSHAL_TEST_MODEL="http://127.0.0.1:8019/v1" "$@" --voice-test "$out" > /dev/null || code=$?
+VOICE_TEST_SOUNDS="$sounds" ACTWELL_TEST_MODEL="http://127.0.0.1:8019/v1" "$@" --voice-test "$out" > /dev/null || code=$?
 cat "$out/report.txt"
 exit $code

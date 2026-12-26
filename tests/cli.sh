@@ -1,9 +1,9 @@
 #!/bin/bash
-# Deskmarshal, command line (Linux and Mac): build, full test suite, `check`, and `run` against the pretend model.
+# Actwell, command line (Linux and Mac): build, full test suite, `check`, and `run` against the pretend model.
 # Writes what each one printed to the folder $OUT, as evidence.
 set -eux
 blood pkg fetch
-blood build --release -o "$OUT/../deskmarshal"; F="$OUT/../deskmarshal"; shasum -a 256 "$F" | tee "$OUT/binary.sha256"
+blood build --release -o "$OUT/../actwell"; F="$OUT/../actwell"; shasum -a 256 "$F" | tee "$OUT/binary.sha256"
 blood test --release --show-output > "$OUT/blood-test.log" 2>&1; cat "$OUT/blood-test.log"
 printf 'click 400 300\ntype "sudo reboot"\npress cmd+q\npress cmd+c\n' > "$OUT/check-input.txt"
 "$F" check --platform macos < "$OUT/check-input.txt" | tee "$OUT/check.txt"

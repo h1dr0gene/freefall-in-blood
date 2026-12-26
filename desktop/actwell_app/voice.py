@@ -1,6 +1,6 @@
 """The microphone button: click, speak, click again, and the words are in the task field, where the user
 reads them before starting. The sound is read on this computer (voice/ in the Blood program) and never
-leaves it. The same as mac/Sources/DeskmarshalApp/Voice.swift."""
+leaves it. The same as mac/Sources/ActwellApp/Voice.swift."""
 
 import array
 import hashlib
@@ -418,8 +418,8 @@ class VoiceButton(tk.Canvas):
             self._say(t("Writing what you said…", "J'écris ce que tu as dit…"))
         elif v.phase == "offer":
             size = round(v.model["bytes"] / 1e6, -1)
-            self._say(t(f"To understand your voice, the app needs a download of {size:.0f} MB, once. After that, your voice stays on this computer: only the text goes to your model.",
-                        f"Pour comprendre ta voix, l'app doit télécharger {size:.0f} Mo, une seule fois. Ensuite, ta voix reste sur cet ordinateur : seul le texte va à ton modèle."))
+            self._say(t(f"To understand your voice, the app needs a download of {size:.0f} MB, once. After that, your voice stays on this computer: only the text goes to the AI you chose.",
+                        f"Pour comprendre ta voix, l'app doit télécharger {size:.0f} Mo, une seule fois. Ensuite, ta voix reste sur cet ordinateur : seul le texte va à l'IA que tu as choisie."))
             self._buttons((t("Download", "Télécharger"), v.get_model, True), (t("Not now", "Pas maintenant"), v.cancel, False))
         elif v.phase == "getting":
             done = v.progress >= 1
