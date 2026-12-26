@@ -1,0 +1,544 @@
+/// A model through the user's ChatGPT plan, with the Codex CLI that the user installed and signed
+/// in to (`chatgpt:default` or `chatgpt:NAME`).
+///
+/// Deskmarshal never sees the sign-in: it runs `codex app-server`, which signs in by itself, and talks
+/// to it one JSON object per line. Codex is itself an agent, so it runs locked down: no shell, no
+/// apps, no browser, no MCP server, a read-only sandbox, an empty folder, and one tool only, which
+/// hands command lines back to Deskmarshal. If it starts anything else, the turn stops. Ported from
+/// `src/freefall/providers/chatgpt.py`.
+namespace deskmarshal.model
+
+const TOOL_NAME: str = "deskmarshal_commands"
+const MAX_LINES_PER_CALL: u64 = 24
+const MAX_LINE_CHARS: u64 = 2_000
+
+const TOOL: str = r###"{"type":"function","name":"deskmarshal_commands","description":"Hand Deskmarshal the next command lines to run on the user's computer. Each string is one command in the Deskmarshal grammar from your instructions (for example: press cmd+t, click 412 230, type \"hello\", done \"summary\"). Deskmarshal checks every line with its safety gate before anything happens.","inputSchema":{"type":"object","properties":{"lines":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":24,"description":"Command lines, in order, one command per string."}},"required":["lines"],"additionalProperties":false}}"###
+
+const TOOL_PREAMBLE: str = "You are running inside Deskmarshal through the Codex CLI. You have exactly one tool, deskmarshal_commands. Deliver this turn's command lines by calling deskmarshal_commands once with all of them, then end your turn. Do not write the commands as chat text and do not use any other tool.\n\n"
+
+/// What is turned off, when this Codex has it: it refuses to start with a name it does not know.
+const TURNED_OFF: [str; 24] = [
+    "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external",
+    "browser_use_full_cdp_access", "computer_use", "in_app_browser", "image_generation",
+    "view_image", "multi_agent", "multi_agent_v2", "memories", "hooks", "goals", "sleep_tool",
+    "tool_suggest", "web_search_request", "web_search_cached", "standalone_web_search",
+    "skill_mcp_dependency_install", "request_permissions_tool", "code_mode_host",
+]
+
+/// What a turn may hold. Anything else means that Codex used a tool of its own.
+const ALLOWED_ITEMS: [str; 6] = ["userMessage", "agentMessage", "reasoning", "plan", "dynamicToolCall", "contextCompaction"]
+
+/// The variables Codex gets: what it needs to run and to reach the network, never a key.
+const KEPT_VARS: [str; 18] = [
+    "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM", "CODEX_HOME", "SSL_CERT_FILE",
+    "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY", "https_proxy",
+    "http_proxy", "no_proxy", "__CF_USER_TEXT_ENCODING",
+]
+
+/// The same on Windows.
+const KEPT_VARS_WINDOWS: [str; 15] = [
+    "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
+    "COMSPEC", "TEMP", "TMP", "CODEX_HOME", "HTTPS_PROXY", "NO_PROXY",
+]
+
+const SECOND: u64 = 1_000_000_000
+const TURN_SECONDS: u64 = 90
+const MAX_MESSAGE_BYTES: u64 = 32_000_000
+
+const INSTALL_HINT: str = "the Codex CLI was not found. Install it (https://developers.openai.com/codex), run `codex login` in a terminal, or set DESKMARSHAL_CODEX_BIN to its full path"
+const SIGN_IN_HINT: str = "Codex is not signed in. Run `codex login` in a terminal and choose Sign in with ChatGPT"
+
+/// A running Codex.
+pub struct Codex {
+    /// Empty: the model that Codex chooses.
+    pub model: str,
+    child: std.sys.IoChild,
+    inbox: std.bytes.Bytes,
+    folder: str,
+    next_id: i64,
+    /// Messages that came while an answer was awaited.
+    early: Vec<std.json.Value>,
+}
+
+fn on_windows() -> bool { std.os.target() == .Windows }
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    // Windows has no such mode: the folders of a user are theirs alone, unless they change it.
+    if on_windows() { return std.text.ends_with(path, ".exe") && (std.sys.Fs.exists(path) catch { _ => false }) }
+    let real = std.sys.Fs.resolve(path) catch { _ => return false }
+    let st = std.sys.Fs.stat(real) catch { _ => return false }
+    st.kind == .File && safe_mode(st.mode) && is_executable(st.mode)
+}
+
+/// Whether other users of this computer cannot write it.
+fn safe_mode(mode: u16) -> bool { mode & 2 == 0 }
+
+fn is_executable(mode: u16) -> bool { mode & 73 != 0 }
+
+fn parent(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) != '/' { end -= 1 }
+    if end > 1 { path[0..end - 1].clone() } else { "/" }
+}
+
+fn is_safe_folder(path: str) -> bool needs { std.sys.Fs } {
+    if on_windows() { return true }
+    let real = std.sys.Fs.resolve(path) catch { _ => return false }
+    let st = std.sys.Fs.stat(real) catch { _ => return false }
+    st.kind == .Dir && safe_mode(st.mode)
+}
+
+/// The folders that installers put `codex` in. `PATH` is not searched: it may name a folder that
+/// any program can write to.
+fn usual_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = [
+        "$home/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "$home/.npm-global/bin",
+        "$home/.bun/bin", "$home/.volta/bin", "$home/.cargo/bin",
+    ]
+    let node = "$home/.nvm/versions/node"
+    for e in std.sys.Fs.list(node) catch { _ => [] } { out.push("$node/${e.name}/bin") }
+    out.push("/Applications/Codex.app/Contents/Resources")
+    out
+}
+
+fn usable(path: str) -> bool needs { std.sys.Fs } { is_file(path) && is_safe_folder(parent(path)) }
+
+/// Where Windows installers put `codex.exe`: Codex's own, then npm's, which keeps the real program deep
+/// in its packages.
+fn windows_places() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(local) { out.push("$local\\Programs\\OpenAI\\Codex\\bin\\codex.exe") }
+    if std.sys.Env.var("APPDATA") is .Some(roaming) {
+        let npm = "$roaming\\npm\\node_modules\\@openai"
+        for a in [("x64", "x86_64"), ("arm64", "aarch64")] {
+            let rest = "codex-win32-${a.0}\\vendor\\${a.1}-pc-windows-msvc\\bin\\codex.exe"
+            out.push("$npm\\codex\\node_modules\\@openai\\$rest")
+            out.push("$npm\\$rest")
+        }
+    }
+    out
+}
+
+/// The user's Codex, or `.None`.
+fn find_codex(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("DESKMARSHAL_CODEX_BIN") is .Some(given) {
+        if !given.is_empty() {
+            return if (std.text.starts_with(given, "/") || on_windows()) && usable(given) { .Some(given.clone()) } else { .None }
+        }
+    }
+    if on_windows() {
+        for path in windows_places() { if usable(path) { return .Some(path.clone()) } }
+        return .None
+    }
+    for folder in usual_folders(home) {
+        let path = "$folder/codex"
+        if usable(path) { return .Some(path) }
+    }
+    .None
+}
+
+/// The whole environment of Codex.
+fn codex_env(codex: str, home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<str> = []
+    if on_windows() {
+        for name in KEPT_VARS_WINDOWS {
+            if std.sys.Env.var(name) is .Some(v) { out.push("$name=$v") }
+        }
+        let system = std.sys.Env.var("SYSTEMROOT") ?? "C:\\Windows"
+        out.push("PATH=$system\\System32;$system")
+        return out
+    }
+    for name in KEPT_VARS {
+        if std.sys.Env.var(name) is .Some(v) { out.push("$name=$v") }
+    }
+    let real = std.sys.Fs.resolve(codex) catch { _ => codex.clone() }
+    let folders: Vec<str> = [parent(codex), parent(real)]
+    for f in usual_folders(home) { folders.push(f.clone()) }
+    let path: str = ""
+    for f in folders {
+        if is_safe_folder(f) { path.push("$f:") }
+    }
+    out.push("PATH=${path}/usr/bin:/bin:/usr/sbin:/sbin")
+    out
+}
+
+fn command(argv: [str], folder: str, env: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    std.sys.in_dir(mut cmd, folder)
+    cmd.env = .Some(env.clone())
+    cmd
+}
+
+/// What a short Codex command prints, or `.None` when it fails.
+fn output_of(argv: [str], folder: str, env: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = command(argv, folder, env)
+    std.sys.timeout(mut cmd, 15 * SECOND)
+    let done = std.sys.Process.run(cmd) catch { _ => return .None }
+    .Some(done.stdout.clone())
+}
+
+fn is_plain_name(name: str) -> bool {
+    if name.is_empty() { return false }
+    for c in deskmarshal.py.chars(name) {
+        if !deskmarshal.py.is_ascii_alnum(c) && c != '_' && c != '-' { return false }
+    }
+    true
+}
+
+/// The `--disable` options for this Codex, from what `codex features list` printed.
+fn disable_options(listed: str) -> Vec<str> fails { NoAnswer } {
+    let known: Vec<str> = []
+    for line in std.text.split(listed, "\n") {
+        for word in std.text.split(line, " ") {
+            known.push(word.clone())
+            break
+        }
+    }
+    let out: Vec<str> = []
+    for f in TURNED_OFF {
+        for k in known {
+            if k == f {
+                out.push("--disable")
+                out.push(f.clone())
+                break
+            }
+        }
+    }
+    if out.len() < 2 || out[1] != "shell_tool" {
+        fail NoAnswer { why: "this Codex cannot turn off its shell, so Deskmarshal does not run it. Update Codex and try again" }
+    }
+    out
+}
+
+/// The names of the MCP servers that `codex mcp list --json` printed. A server without a plain name
+/// cannot be turned off.
+fn server_names(listed: str) -> Vec<str> fails { NoAnswer } {
+    let v = std.json.decode<std.json.Value>(listed) catch { _ => .Null }
+    if !v.is_array() { fail NoAnswer { why: "the MCP servers of Codex could not be listed, so they cannot be turned off" } }
+    let out: Vec<str> = []
+    for i in 0..v.len() {
+        let name = if v.at_view(i) is .Some(s) { text_at(s, ["name"]) } else { "" }
+        if !is_plain_name(name) {
+            fail NoAnswer { why: "the MCP server ${deskmarshal.py.repr(name)} of Codex cannot be turned off for Deskmarshal: rename it in ~/.codex/config.toml" }
+        }
+        out.push(name)
+    }
+    out
+}
+
+/// The value at the end of `path`, or `.Null`.
+fn value_at(v: std.json.Value, path: [str]) -> std.json.Value {
+    let here = v.clone()
+    for k in path {
+        here = if here.get_view(k) is .Some(x) { x.to_owned() } else { .Null }
+    }
+    here
+}
+
+fn text_at(v: std.json.Value, path: [str]) -> str { value_at(v, path).as_str() ?? "" }
+
+fn object_of(pairs: [(str, std.json.Value)]) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs { o.push(p.0, p.1.clone()) }
+    std.json.ObjectBuilder.finish(move o)
+}
+
+fn list_of(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: move items.items } }
+
+fn text_value(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+/// Codex's error in plain words. It often passes on the JSON body it got.
+fn codex_error(e: std.json.Value, model: str) -> str {
+    let raw = text_at(e, ["message"])
+    let said = raw.clone()
+    let at = std.text.find(raw, "{") catch { _ => raw.len() }
+    if at < raw.len() {
+        let body = std.json.decode<std.json.Value>(raw[at..]) catch { _ => .Null }
+        let inner = text_at(body, ["error", "message"])
+        if inner.is_empty() { inner = text_at(body, ["message"]) }
+        if !inner.is_empty() { said = inner }
+    }
+    if said.is_empty() { said = "it gave no reason" }
+    let hint: str = ""
+    if std.text.contains(raw, "model_not_found") || std.text.contains(raw, "model is not supported") {
+        hint = if model.is_empty() { " Check the \"model\" line in ~/.codex/config.toml." } else { " Use chatgpt:default to let Codex choose a model that your plan includes." }
+    }
+    "Codex: ${deskmarshal.py.prefix(said, 300)}$hint"
+}
+
+/// The command lines of a tool call: texts only, no empty line, and not too many.
+fn lines_of(arguments: std.json.Value) -> Vec<str> {
+    let given = value_at(arguments, ["lines"])
+    let out: Vec<str> = []
+    for i in 0..given.len() {
+        let text = if given.at_view(i) is .Some(v) { v.as_str() ?? "" } else { "" }
+        for part in std.text.split(std.text.replace(text, "\r", "\n"), "\n") {
+            let line = deskmarshal.py.strip(part)
+            if !line.is_empty() && out.len() < MAX_LINES_PER_CALL { out.push(deskmarshal.py.prefix(line, MAX_LINE_CHARS)) }
+        }
+    }
+    out
+}
+
+fn stopped() -> NoAnswer { NoAnswer { why: "Codex stopped" } }
+
+/// Start the user's Codex, and check that it is signed in and locked down.
+pub fn Codex.open(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
+    let home = std.sys.home_dir() ?? ""
+    if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
+    let .Some(codex) = find_codex(home) else { fail NoAnswer { why: INSTALL_HINT.clone() } }
+    let env = codex_env(codex, home)
+    let folder = "$home/.deskmarshal/codex-workdir"
+    for d in ["$home/.deskmarshal", folder.clone()] {
+        if !(std.sys.Fs.exists(d) catch { _ => false }) {
+            std.sys.Fs.create_dir_mode(d, 448) catch { _ => fail NoAnswer { why: "cannot create the folder $d" } }
+        }
+    }
+    let .Some(features) = output_of([codex.clone(), "features", "list"], folder, env) else {
+        fail NoAnswer { why: "$codex does not run, or is too old: update Codex and try again" }
+    }
+    let off = disable_options(features)?
+    let ask: Vec<str> = [codex.clone()]
+    for o in off { ask.push(o.clone()) }
+    for w in ["mcp", "list", "--json"] { ask.push(w.clone()) }
+    let servers = server_names(output_of(ask, folder, env) ?? "")?
+    let argv: Vec<str> = [codex.clone(), "app-server"]
+    for o in off { argv.push(o.clone()) }
+    argv.push("-c")
+    argv.push("web_search=\"disabled\"")
+    for s in servers {
+        argv.push("-c")
+        argv.push("mcp_servers.$s.enabled=false")
+    }
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = .Null
+    // In Deskmarshal's own process group, so that whatever stops Deskmarshal stops Codex too.
+    options.own_group = false
+    let child = std.sys.spawn_io(command(argv, folder, env), options) catch { _ => fail NoAnswer { why: "$codex does not start" } }
+    let c = Codex {
+        model: if model == "default" { "" } else { model.clone() },
+        child: move child, inbox: std.bytes.Bytes.new(), folder, next_id: 0, early: [],
+    }
+    try {
+        c.greet(servers)?
+    } catch {
+        NoAnswer { why } => {
+            Codex.close(move c)
+            fail NoAnswer { why }
+        }
+    }
+    c
+}
+
+/// End Codex.
+pub fn Codex.close(move c: Codex) needs { std.sys.Process } {
+    let Codex { child, .. } = move c
+    std.sys.IoChild.abort(move child)
+}
+
+fn Codex.greet(mut c: Codex, servers: [str]) needs { std.sys.Clock } fails { NoAnswer } {
+    let hello = std.json.decode<std.json.Value>(r#"{"clientInfo":{"name":"deskmarshal","title":"Deskmarshal","version":"0.1.0"},"capabilities":{"experimentalApi":true}}"#) catch { _ => .Null }
+    let _ = c.request("initialize", hello, 30)?
+    c.send(object_of([("method", text_value("initialized"))]))?
+    let account = c.request("account/read", object_of([]), 30)?
+    if value_at(account, ["account"]).is_null() { fail NoAnswer { why: SIGN_IN_HINT.clone() } }
+    // Turned off is not enough: the running Codex must say so.
+    let cursor: std.json.Value = .Null
+    for _ in 0..50 {
+        let ask: Vec<(str, std.json.Value)> = [("detail", text_value("toolsAndAuthOnly"))]
+        if !cursor.is_null() { ask.push(("cursor", cursor.clone())) }
+        let page = c.request("mcpServerStatus/list", object_of(ask), 30)?
+        let data = value_at(page, ["data"])
+        if !data.is_array() { fail NoAnswer { why: "Codex did not confirm that its MCP servers are off" } }
+        for i in 0..data.len() {
+            let server: std.json.Value = if data.at_view(i) is .Some(s) { s.to_owned() } else { .Null }
+            let name = text_at(server, ["name"])
+            let known = false
+            for s in servers { if s == name { known = true } }
+            if !known || value_at(server, ["tools"]).len() > 0 {
+                fail NoAnswer { why: "the MCP server ${deskmarshal.py.repr(name)} of Codex is still on, so Deskmarshal does not use Codex: disable it in ~/.codex/config.toml" }
+            }
+        }
+        cursor = value_at(page, ["nextCursor"])
+        if cursor.is_null() { return }
+    }
+    fail NoAnswer { why: "Codex did not confirm that its MCP servers are off" }
+}
+
+fn Codex.send(mut c: Codex, message: std.json.Value) fails { NoAnswer } {
+    std.sys.IoChild.write_all(mut c.child, std.bytes.of_str("${message.encode()}\n")) catch { _ => fail stopped() }
+}
+
+/// The next message, before `deadline`.
+fn Codex.receive(mut c: Codex, deadline: u64, what: str) -> std.json.Value needs { std.sys.Clock } fails { NoAnswer } {
+    let scanned: u64 = 0
+    loop {
+        let n = c.inbox.len()
+        let end = std.bytes.find_byte(c.inbox.view_of(), scanned, n, 10)
+        if end < n {
+            let v = std.json.Value.parse_bytes(c.inbox.view_of()[0..end]) catch { _ => .Null }
+            let rest = std.bytes.Bytes.new()
+            rest.push_bytes(c.inbox.view_of()[end + 1..])
+            c.inbox = rest
+            scanned = 0
+            if v.is_object() { return v }
+            continue
+        }
+        scanned = n
+        if n > MAX_MESSAGE_BYTES { fail NoAnswer { why: "Codex sent a message that is too long" } }
+        let now = std.sys.Clock.now()
+        if now >= deadline { fail NoAnswer { why: "Codex took too long: $what" } }
+        let got = std.sys.IoChild.read_stdout_within(mut c.child, mut c.inbox, deadline - now) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind == .TimedOut { fail NoAnswer { why: "Codex took too long: $what" } }
+                fail stopped()
+            }
+        }
+        if got == 0 { fail stopped() }
+    }
+}
+
+/// Refuse what Codex asks for: an approval, or a tool that Deskmarshal does not have.
+fn Codex.refuse(mut c: Codex, m: std.json.Value) fails { NoAnswer } {
+    let id = value_at(m, ["id"])
+    let answer = match text_at(m, ["method"]) {
+        "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => ("result", object_of([("decision", text_value("cancel"))])),
+        "execCommandApproval" | "applyPatchApproval" => ("result", object_of([("decision", text_value("abort"))])),
+        _ => ("error", object_of([("code", std.json.Value.from_i64(-32601)), ("message", text_value("not supported by Deskmarshal"))])),
+    }
+    c.send(object_of([("id", id), answer]))?
+}
+
+/// Ask Codex for something and wait for its answer.
+fn Codex.request(mut c: Codex, method: str, params: std.json.Value, seconds: u64) -> std.json.Value needs { std.sys.Clock } fails { NoAnswer } {
+    c.next_id += 1
+    let id = c.next_id
+    c.send(object_of([("method", text_value(method)), ("id", std.json.Value.from_i64(id)), ("params", params.clone())]))?
+    let deadline = std.sys.Clock.now() + seconds * SECOND
+    loop {
+        let m = c.receive(deadline, method)?
+        if m.get_view("method") is .Some(_) {
+            c.early.push(m)
+            continue
+        }
+        if value_at(m, ["id"]).as_i64() != .Some(id) { continue }
+        if m.get_view("error") is .Some(e) { fail NoAnswer { why: codex_error(e.to_owned(), c.model) } }
+        return value_at(m, ["result"])
+    }
+}
+
+/// One turn. `on_text` gets the command lines, one at a time, until it returns false.
+pub fn Codex.ask(mut c: Codex, r: Request, on_text: |str| -> bool) needs { std.sys.Clock } fails { NoAnswer } {
+    let tool = std.json.decode<std.json.Value>(TOOL) catch { _ => .Null }
+    let about: Vec<(str, std.json.Value)> = [
+        ("baseInstructions", text_value(if r.prose { r.system.clone() } else { "$TOOL_PREAMBLE${r.system}" })),
+        ("sandbox", text_value("read-only")),
+        ("approvalPolicy", text_value("never")),
+        ("ephemeral", .Bool { value: true }),
+        ("dynamicTools", list_of(if r.prose { [] } else { [tool] })),
+        ("config", object_of([("web_search", text_value("disabled"))])),
+        ("serviceName", text_value("deskmarshal")),
+        ("cwd", text_value(c.folder)),
+    ]
+    if !c.model.is_empty() { about.push(("model", text_value(c.model))) }
+    c.early = []
+    let thread = text_at(c.request("thread/start", object_of(about), 60)?, ["thread", "id"])
+    if thread.is_empty() { fail NoAnswer { why: "Codex did not start" } }
+    let input: Vec<std.json.Value> = [
+        object_of([("type", text_value("image")), ("url", text_value(r.image.data_url()))]),
+        object_of([("type", text_value("text")), ("text", text_value(r.context)), ("text_elements", list_of([]))]),
+    ]
+    let started = c.request("turn/start", object_of([
+        ("threadId", text_value(thread)), ("input", list_of(input)), ("effort", text_value("low")),
+    ]), 60)?
+    let turn = text_at(started, ["turn", "id"])
+    let finished = c.follow(thread, on_text) catch {
+        NoAnswer { why } => {
+            c.interrupt(thread, turn)
+            fail NoAnswer { why }
+        }
+    }
+    if !finished { c.interrupt(thread, turn) }
+}
+
+/// Tell Codex to stop a turn. Its answer is not awaited.
+fn Codex.interrupt(mut c: Codex, thread: str, turn: str) {
+    c.next_id += 1
+    let what = object_of([("threadId", text_value(thread)), ("turnId", text_value(turn))])
+    c.send(object_of([("method", text_value("turn/interrupt")), ("id", std.json.Value.from_i64(c.next_id)), ("params", what)])) catch { _ => {} }
+}
+
+/// Read a turn to its end. Returns false when `on_text` wanted no more.
+fn Codex.follow(mut c: Codex, thread: str, on_text: |str| -> bool) -> bool needs { std.sys.Clock } fails { NoAnswer } {
+    let deadline = std.sys.Clock.now() + TURN_SECONDS * SECOND
+    let calls: Vec<str> = []
+    let any = false
+    let chat: str = ""
+    let waiting = std.mem.replace(mut c.early, [])
+    let next: u64 = 0
+    loop {
+        let m: std.json.Value = if next < waiting.len() {
+            next += 1
+            waiting[next - 1].clone()
+        } else {
+            c.receive(deadline, "its answer")?
+        }
+        let method = text_at(m, ["method"])
+        if method.is_empty() { continue }
+        let params = value_at(m, ["params"])
+        let asks = m.get_view("id") is .Some(_)
+        if text_at(params, ["threadId"]) != thread {
+            if asks { c.refuse(m)? }
+            continue
+        }
+        if asks {
+            if method != "item/tool/call" || text_at(params, ["tool"]) != TOOL_NAME || !text_at(params, ["namespace"]).is_empty() {
+                c.refuse(m)?
+                fail NoAnswer { why: "Codex asked for $method, which Deskmarshal does not allow, so the turn was stopped" }
+            }
+            // The same call can be delivered twice: it runs once.
+            let call = text_at(params, ["callId"])
+            let again = false
+            for k in calls { if k == call { again = true } }
+            let lines: Vec<str> = if again { [] } else { lines_of(value_at(params, ["arguments"])) }
+            calls.push(call)
+            let said = "Deskmarshal received ${lines.len()} line(s). Each one goes through its safety gate; you will see the result in the next screenshot. End your turn now."
+            c.send(object_of([("id", value_at(m, ["id"])), ("result", object_of([
+                ("success", .Bool { value: true }),
+                ("contentItems", list_of([object_of([("type", text_value("inputText")), ("text", text_value(said))])])),
+            ]))]))?
+            for line in lines {
+                any = true
+                let before = std.sys.Clock.now()
+                if !on_text("$line\n") { return false }
+                // Carrying out a line is not Codex's time.
+                deadline += std.sys.Clock.now() - before
+            }
+            continue
+        }
+        match method {
+            "item/started" => {
+                let kind = text_at(params, ["item", "type"])
+                let allowed = false
+                for k in ALLOWED_ITEMS { if k == kind { allowed = true } }
+                if !allowed || (kind == "dynamicToolCall" && text_at(params, ["item", "tool"]) != TOOL_NAME) {
+                    fail NoAnswer { why: "Codex started a $kind step, which Deskmarshal does not allow, so the turn was stopped" }
+                }
+            }
+            "item/agentMessage/delta" => chat.push(text_at(params, ["delta"])),
+            "error" => {
+                if value_at(params, ["willRetry"]).as_bool() != .Some(true) { fail NoAnswer { why: codex_error(value_at(params, ["error"]), c.model) } }
+                chat = ""
+            }
+            "turn/completed" => {
+                if text_at(params, ["turn", "status"]) == "failed" { fail NoAnswer { why: codex_error(value_at(params, ["turn", "error"]), c.model) } }
+                break
+            }
+            _ => {}
+        }
+    }
+    // Some models write their lines as chat text. They go through the same checks.
+    if !any && !chat.is_empty() { return on_text("$chat\n") }
+    true
+}

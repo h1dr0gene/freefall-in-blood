@@ -1,0 +1,217 @@
+/// Deskmarshal's command line. It never clicks or types by itself: `check` and `run` only print, and
+/// `session` tells an app what to do.
+namespace deskmarshal
+
+const USAGE: str = """
+    deskmarshal run [options]     show a screenshot to a model, give it a task, and print the lines it
+                               answers. Nothing is executed: this is a dry run.
+
+      --text TEXT       the task
+      --image FILE      the screenshot, PNG or JPEG
+      --provider MODEL  chatgpt:default (your ChatGPT plan, through the Codex CLI), ollama:NAME,
+                        openai:NAME, openrouter:NAME, lmstudio:NAME, vllm:NAME or
+                        openai-compatible:NAME
+      --base-url URL    the address of the model's server, when it is not the usual one
+      --max-turns N     how many times the model may answer (default: 6)
+      --platform NAME   macos, windows or linux (default: this computer)
+      --json            one JSON object per line
+
+    deskmarshal check [options]   read commands on standard input, and say for each one whether it
+                               would run, ask first or be refused. Nothing is run.
+
+      --platform NAME   macos, windows or linux (default: this computer)
+      --size WxH        the size of the screen in pixels (default: 1440x900)
+      --json            one JSON object per line
+
+    deskmarshal session           for an app: one task, as JSON lines (see agent/app.blood)
+
+    deskmarshal automations       the automations that sessions became (--json: one object per line)
+
+    deskmarshal version
+    """
+
+const VERSION: str = "0.1.0"
+
+struct Options {
+    platform: deskmarshal.gate.Platform,
+    width: i64 = 1440,
+    height: i64 = 900,
+    json: bool = false,
+    text: str = "",
+    image: str = "",
+    provider: str = "",
+    base_url: str = "",
+    max_turns: u64 = 6,
+}
+
+struct BadUsage {
+    why: str,
+}
+
+/// This computer.
+fn here() -> deskmarshal.gate.Platform {
+    match std.os.target() {
+        .MacOs => .Macos,
+        .Windows => .Windows,
+        _ => .Linux,
+    }
+}
+
+fn read_size(s: str) -> (i64, i64) fails { BadUsage } {
+    let parts: Vec<i64> = []
+    for p in std.text.split(s, "x") { parts.push(std.num.parse_i64(p) ?? 0) }
+    if parts.len() != 2 || parts[0] < 1 || parts[1] < 1 { fail BadUsage { why: "--size takes a width and a height, such as 1440x900" } }
+    (parts[0], parts[1])
+}
+
+/// Read what follows `deskmarshal check`, or `deskmarshal run` with `running`.
+fn read_options(args: [str], running: bool) -> Options fails { BadUsage } {
+    let out = Options { platform: here() }
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1] } else { "" }
+        match args[i] {
+            "--json" => out.json = true,
+            "--platform" => {
+                let .Some(p) = deskmarshal.gate.Platform.parse(value) else {
+                    fail BadUsage { why: "--platform takes macos, windows or linux" }
+                }
+                out.platform = p
+                i += 1
+            }
+            "--text" | "--image" | "--provider" | "--base-url" if running => {
+                if value.is_empty() { fail BadUsage { why: "${args[i]} needs a value" } }
+                match args[i] {
+                    "--text" => out.text = value.clone(),
+                    "--image" => out.image = value.clone(),
+                    "--provider" => out.provider = value.clone(),
+                    _ => out.base_url = value.clone(),
+                }
+                i += 1
+            }
+            "--max-turns" if running => {
+                out.max_turns = std.num.parse_u64(value) ?? 0
+                if out.max_turns < 1 || out.max_turns > 100 { fail BadUsage { why: "--max-turns takes a number from 1 to 100" } }
+                i += 1
+            }
+            "--dry-run" if running => {}
+            "--live" if running => fail BadUsage { why: "--live does not exist yet: this version cannot control the computer" },
+            "--size" if !running => {
+                let (w, h) = read_size(value)?
+                out.width = w
+                out.height = h
+                i += 1
+            }
+            _ => fail BadUsage { why: "unknown option: ${args[i]}" },
+        }
+        i += 1
+    }
+    out
+}
+
+fn check(o: Options) needs { std.sys.Stdio } fails { std.sys.IoError, deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize } {
+    let g = deskmarshal.gate.Gate.new(o.platform)?
+    let bounds = deskmarshal.lines.Bounds { width: .Some(o.width), height: .Some(o.height) }
+    let parser = deskmarshal.lines.LineParser.new(bounds, .Pixels, .None, o.platform == .Windows)?
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    // Answer each line as soon as it ends, so that this also works from a keyboard.
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        let end = input.len()
+        while end > from && input.byte(end - 1) != 10 { end -= 1 }
+        answer(mut g, parser.feed(std.text.from_utf8_lossy(input.view_of()[from..end])), o.json)?
+        from = end
+    }
+    answer(mut g, parser.feed(std.text.from_utf8_lossy(input.view_of()[from..])), o.json)?
+    answer(mut g, parser.flush(), o.json)?
+    let ignored = parser.prose.len()
+    if ignored > 0 { std.sys.Stdio.eprintln("$ignored line(s) ignored: not commands") }
+}
+
+fn answer(mut g: deskmarshal.gate.Gate, parsed: Vec<deskmarshal.lines.Parsed>, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for p in parsed { print(deskmarshal.agent.judge(mut g, p), json)? }
+}
+
+fn print(a: deskmarshal.agent.Answer, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = if json { a.to_json().encode() } else { a.shown() }
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+/// The largest screenshot sent to a model.
+const MAX_IMAGE_BYTES: u64 = 20_000_000
+
+/// Give a task to a model and print what it would do, turn after turn.
+fn run(o: Options) needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { BadUsage, std.sys.IoError, deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize, deskmarshal.model.BadModel, deskmarshal.model.NoAnswer }
+{
+    if o.text.is_empty() { fail BadUsage { why: "run needs a task: --text \"...\"" } }
+    if o.provider.is_empty() { fail BadUsage { why: "run needs a model, such as --provider ollama:NAME" } }
+    if o.image.is_empty() { fail BadUsage { why: "run needs a screenshot: --image FILE (this version cannot take one)" } }
+    let bytes = std.sys.Fs.read(o.image)?
+    if bytes.len() > MAX_IMAGE_BYTES { fail BadUsage { why: "the screenshot is too large" } }
+    let image = deskmarshal.model.Image.read(move bytes) catch {
+        deskmarshal.model.NotAnImage {} => fail BadUsage { why: "${o.image} is not a PNG or JPEG picture" },
+    }
+    let space = deskmarshal.model.spec_space(o.provider)
+    let session = deskmarshal.agent.Session.new(o.text, o.max_turns, o.platform, space, image.width, image.height)?
+    let system = deskmarshal.model.our_prompt(o.platform, space)
+    let request = deskmarshal.model.Request { system, context: "", image: move image }
+    let brain = deskmarshal.model.Brain.open(o.provider, o.base_url)?
+    defer deskmarshal.model.Brain.close(move brain)
+    while session.end is .None && session.progress.turn <= o.max_turns {
+        std.sys.Stdio.eprintln("turn ${session.progress.turn} of ${o.max_turns}")
+        request.context = session.context()
+        let cut = brain.ask(request) { piece =>
+            try {
+                for a in session.hear(piece) { print(a, o.json)? }
+            } catch { std.sys.IoError { .. } => return false }
+            session.end is .None
+        }?
+        for a in session.end_turn(cut)? { print(a, o.json)? }
+    }
+    std.sys.Stdio.eprintln(match session.end {
+        .Some(.Done) => "done: the model says the task is complete",
+        .Some(.Waits) => "stopped: the model is waiting for you",
+        .Some(.Stopped) => "stopped",
+        .None => "stopped: no more turns",
+    })
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args: Vec<str> = []
+    let i: u64 = 0
+    while std.sys.Env.arg(i) is .Some(a) {
+        args.push(a)
+        i += 1
+    }
+    let command = if args.len() > 0 { args[0].clone() } else { "" }
+    try {
+        match command {
+            "check" => check(read_options(args.view_of()[1..], false)?)?,
+            "run" => {
+                provide { http.DnsLookup, http.tls.Live } { run(read_options(args.view_of()[1..], true)?)? }
+            }
+            "session" => {
+                provide { http.DnsLookup, http.tls.Live } { serve() }
+            }
+            "automations" => list(args.len() > 1 && args[1] == "--json")?,
+            "version" | "--version" => std.sys.Stdio.write_out("deskmarshal $VERSION\n")?,
+            "" | "help" | "--help" => std.sys.Stdio.write_out("$USAGE\n")?,
+            _ => fail BadUsage { why: "unknown command: $command" },
+        }
+        0
+    } catch {
+        BadUsage { why } => failed(why, 2),
+        std.sys.IoError { path, .. } => failed("cannot read or write $path", 1),
+        deskmarshal.gate.BadPattern { why } => failed("the safety rules did not load, so nothing is checked: $why", 1),
+        deskmarshal.lines.NoFrameSize {} => failed("the screen has no size", 1),
+        deskmarshal.model.BadModel { why } => failed(why, 2),
+        deskmarshal.model.NoAnswer { why } => failed(why, 1),
+        deskmarshal.auto.NoAutomation { why } => failed(why, 1),
+    }
+}
+
+fn failed(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("deskmarshal: $why")
+    code
+}

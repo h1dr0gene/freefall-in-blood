@@ -1,0 +1,37 @@
+namespace deskmarshal.model
+
+fn is_refused(listed: str) -> bool {
+    let _ = disable_options(listed) catch { NoAnswer { .. } => return true }
+    false
+}
+
+test "Codex is only used when its shell can be turned off" {
+    let on = disable_options("apps      stable   true\nshell_tool   stable  true\nother  stable true\n")?
+    assert on.len() == 4
+    assert on[1] == "shell_tool" && on[3] == "apps"
+    assert is_refused("apps  stable  true\n")
+    assert is_refused("")
+}
+
+test "every MCP server must have a name that can be turned off" {
+    assert server_names("[]")?.len() == 0
+    assert server_names(r#"[{"name":"demo"},{"name":"a-b_2"}]"#)?.len() == 2
+    for bad in ["", "{}", r#"[{"x":1}]"#, r#"[{"name":"a.b"}]"#, r#"[{"name":"a=true"}]"#] {
+        let refused = false
+        try { let _ = server_names(bad)? } catch { NoAnswer { .. } => refused = true }
+        assert refused
+    }
+}
+
+test "the lines of a tool call are clean and not too many" {
+    let v = std.json.decode<std.json.Value>(r#"{"lines":["click 1 2\n press a ", 5, "", "done \"x\""]}"#)?
+    let got = lines_of(v)
+    assert got.len() == 3
+    assert got[1] == "press a"
+    assert lines_of(.Null).len() == 0
+}
+
+test "Codex's errors are readable" {
+    let e = std.json.decode<std.json.Value>(r#"{"message":"http 400: {\"error\":{\"message\":\"no such model\",\"code\":\"model_not_found\"}}"}"#)?
+    assert codex_error(e, "big") == "Codex: no such model Use chatgpt:default to let Codex choose a model that your plan includes."
+}

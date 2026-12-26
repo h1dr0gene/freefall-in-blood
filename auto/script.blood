@@ -1,0 +1,116 @@
+/// A session as a Blood program that does the same lines again.
+///
+/// The program only prints Deskmarshal's command lines. Deskmarshal reads them, applies its safety rules
+/// to each one and carries it out. A program whose code is still the one below is not even started:
+/// Deskmarshal reads its steps. One that the user rewrote is compiled and runs shut away (see store).
+namespace deskmarshal.auto
+
+/// The shortest and the longest time left before a line.
+const MIN_PAUSE_MS: u64 = 300
+const MAX_PAUSE_MS: u64 = 4_000
+
+/// `text` on one line, for a comment.
+fn one_line(text: str) -> str {
+    let out: str = ""
+    for c in deskmarshal.py.chars(text) { out.push(if deskmarshal.py.is_printable_char(c) { deskmarshal.py.text([c]) } else { " " }) }
+    deskmarshal.py.prefix(deskmarshal.py.strip(out), 300)
+}
+
+/// A Blood raw string that holds `text`.
+fn raw_string(text: str) -> str {
+    let marks: str = "#"
+    while std.text.contains(text, "\"$marks") { marks.push("#") }
+    "r$marks\"$text\"$marks"
+}
+
+/// The first line that a script prints: the screen that its places are for.
+pub fn screen_line(m: deskmarshal.act.Mapping) -> str {
+    "screen ${m.shot_w} ${m.shot_h} ${m.width_pt.to_i64()} ${m.height_pt.to_i64()}"
+}
+
+pub fn script(name: str, r: Recording) -> str {
+    let steps: Vec<str> = [screen_line(r.screen)]
+    for s in r.steps {
+        if steps.len() > 1 && s.verb != "wait" {
+            let pause = if s.after_ms < MIN_PAUSE_MS { MIN_PAUSE_MS } else if s.after_ms > MAX_PAUSE_MS { MAX_PAUSE_MS } else { s.after_ms }
+            steps.push("wait $pause")
+        }
+        steps.push(s.line.clone())
+    }
+    let out = "// ${one_line(name)}\n//\n// Made by Deskmarshal from a session. The task was: ${one_line(r.task)}\n//\n"
+    out.push("// It prints command lines, and Deskmarshal carries them out after its usual checks. You can edit the\n")
+    out.push("// steps, or write a loop. Try it with: blood run main.blood\n\n")
+    out.push("const STEPS: [str; ${steps.len()}] = [\n")
+    for s in steps { out.push("    ${raw_string(s)},\n") }
+    out.push(ENDING)
+    out
+}
+
+/// What follows the steps in every program that Deskmarshal writes.
+const ENDING: str = "]\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    for step in STEPS { std.sys.Stdio.write_out(\"$$step\\n\")? }\n}\n"
+
+/// What `program` prints, when nothing but its steps and comments was changed. `.None` when only
+/// running it can tell.
+pub fn printed_by(program: str) -> Option<str> {
+    if !std.text.ends_with(program, ENDING) { return .None }
+    let out: str = ""
+    let steps: i64 = 0
+    let said: i64 = -1
+    for l in std.text.split(program[0..program.len() - ENDING.len()].clone(), "\n") {
+        if said < 0 {
+            if l.is_empty() || std.text.starts_with(l, "//") { continue }
+            if !std.text.starts_with(l, "const STEPS: [str; ") || !std.text.ends_with(l, "] = [") { return .None }
+            said = std.num.parse_i64(l[19..l.len() - 5].clone()) ?? -1
+            if said < 0 { return .None }
+            continue
+        }
+        if l.is_empty() { continue }
+        let .Some(step) = raw_step(l) else { return .None }
+        out.push("$step\n")
+        steps += 1
+    }
+    if steps != said { return .None }
+    .Some(out)
+}
+
+/// The text in a line such as `    r#"wait 300"#,`.
+fn raw_step(line: str) -> Option<str> {
+    if !std.text.starts_with(line, "    r#") { return .None }
+    let marks: str = "#"
+    while std.text.starts_with(line, "    r$marks#") { marks.push("#") }
+    let head = "    r$marks\""
+    let tail = "\"$marks,"
+    if line.len() < head.len() + tail.len() || !std.text.starts_with(line, head) || !std.text.ends_with(line, tail) { return .None }
+    let step = line[head.len()..line.len() - tail.len()].clone()
+    // The string would end earlier, and the rest would be code.
+    if std.text.contains(step, "\"$marks") { return .None }
+    .Some(step)
+}
+
+/// The lines that a script printed, checked: a `screen` line first, then commands.
+pub struct Playable {
+    pub width_px: i64,
+    pub height_px: i64,
+    pub width_pt: f64,
+    pub height_pt: f64,
+    pub lines: Vec<str>,
+}
+
+pub struct NotPlayable { pub why: str }
+
+pub fn read_output(printed: str) -> Playable fails { NotPlayable } {
+    let lines: Vec<str> = []
+    for l in std.text.split(printed, "\n") {
+        if !deskmarshal.py.strip(l).is_empty() { lines.push(l.clone()) }
+    }
+    let sizes: Vec<i64> = []
+    if lines.len() > 0 && std.text.starts_with(lines[0], "screen ") {
+        for w in std.text.split(lines[0][7..].clone(), " ") { sizes.push(std.num.parse_i64(w) ?? 0) }
+    }
+    if sizes.len() != 4 { fail NotPlayable { why: "the script must first print: screen, then the size of the screenshot and of the display" } }
+    for s in sizes { if s < 1 { fail NotPlayable { why: "the script printed a wrong screen size" } } }
+    if lines.len() < 2 { fail NotPlayable { why: "the script printed no command" } }
+    let rest: Vec<str> = []
+    for i in 1..lines.len() { rest.push(lines[i].clone()) }
+    Playable { width_px: sizes[0], height_px: sizes[1], width_pt: sizes[2].to_f64(), height_pt: sizes[3].to_f64(), lines: rest }
+}

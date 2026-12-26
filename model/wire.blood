@@ -1,0 +1,169 @@
+/// What is sent to a model's server, and what its events mean. Nothing here uses the network.
+namespace deskmarshal.model
+
+/// A question to the model.
+pub struct Request {
+    pub system: str,
+    pub context: str,
+    pub image: Image,
+    pub max_tokens: i64 = 600,
+    /// The answer is text for the user, not command lines.
+    pub prose: bool = false,
+}
+
+fn text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+fn object(entries: [(str, std.json.Value)]) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in entries { out.push(key, value.clone()) }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: move items.items } }
+
+fn int(n: i64) -> std.json.Value { std.json.Value.from_i64(n) }
+
+fn yes(b: bool) -> std.json.Value { .Bool { value: b } }
+
+/// The path under the server's address.
+pub fn Api.path(a: Api) -> str {
+    match a {
+        .Responses => "/responses",
+        .Chat => "/chat/completions",
+    }
+}
+
+/// The body of the request.
+pub fn Endpoint.body(e: Endpoint, r: Request) -> str {
+    match e.api {
+        .Responses => e.responses_body(r),
+        .Chat => e.chat_body(r),
+    }.encode()
+}
+
+fn Endpoint.responses_body(e: Endpoint, r: Request) -> std.json.Value {
+    let parts = list([
+        object([("type", text("input_text")), ("text", text(r.context))]),
+        object([("type", text("input_image")), ("image_url", text(r.image.data_url()))]),
+    ])
+    object([
+        ("model", text(e.model)),
+        ("input", list([
+            object([("role", text("system")), ("content", text(r.system))]),
+            object([("role", text("user")), ("content", parts)]),
+        ])),
+        ("stream", yes(true)),
+        ("store", yes(false)),
+        ("max_output_tokens", int(r.max_tokens)),
+    ])
+}
+
+fn Endpoint.chat_body(e: Endpoint, r: Request) -> std.json.Value {
+    let picture = object([("url", text(r.image.data_url()))])
+    let parts = list([
+        object([("type", text("image_url")), ("image_url", picture)]),
+        object([("type", text("text")), ("text", text(r.context))]),
+    ])
+    let out: Vec<(str, std.json.Value)> = [
+        ("model", text(e.model)),
+        ("messages", list([
+            object([("role", text("system")), ("content", text(r.system))]),
+            object([("role", text("user")), ("content", parts)]),
+        ])),
+        ("stream", yes(true)),
+        ("max_tokens", int(r.max_tokens)),
+        ("temperature", if wants_unit_temperature(e.model) { int(1) } else { std.json.Value.from_f64(0.2) }),
+        ("stream_options", object([("include_usage", yes(true))])),
+    ]
+    // Thinking before the first command costs seconds: off where it can be.
+    if e.vendor == "ollama" {
+        out.push(("reasoning_effort", text("none")))
+        out.push(("think", yes(false)))
+    }
+    if e.vendor == "openrouter" { out.push(("reasoning", object([("enabled", yes(false))]))) }
+    object(out)
+}
+
+/// Moonshot's Kimi models refuse any temperature but 1.
+fn wants_unit_temperature(model: str) -> bool {
+    let name = deskmarshal.py.lower(model)
+    for part in std.text.split(deskmarshal.py.lower(model), "/") { name = part.clone() }
+    std.text.starts_with(name, "kimi-")
+}
+
+/// What one event of the stream says.
+pub enum Event {
+    Text(str),
+    /// The reply is complete.
+    End,
+    /// The reply stopped at its length limit, so its last line may be cut. Holds the end of the text.
+    Cut(str),
+    Failed(str),
+    Nothing,
+}
+
+fn member(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn first(v: std.json.Value) -> std.json.Value {
+    if v.at_view(0) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+/// The message in an error, whatever its shape.
+pub fn error_text(v: std.json.Value) -> str {
+    let e = member(v, "error")
+    if e.as_str() is .Some(s) { return s }
+    if e.is_object() { return member(e, "message").as_str() ?? e.encode() }
+    member(v, "message").as_str() ?? ""
+}
+
+/// Read one event.
+pub fn Api.event(a: Api, data: str) -> Event {
+    if deskmarshal.py.strip(data) == "[DONE]" { return .End }
+    let v = std.json.decode<std.json.Value>(data) catch { _ => return .Failed("the server sent a reply that is not valid JSON") }
+    match a {
+        .Chat => chat_event(v),
+        .Responses => responses_event(v),
+    }
+}
+
+fn chat_event(v: std.json.Value) -> Event {
+    if !member(v, "error").is_null() { return .Failed(error_text(v)) }
+    let choice = first(member(v, "choices"))
+    let said = member(member(choice, "delta"), "content").as_str() ?? ""
+    if member(choice, "finish_reason").as_str() == .Some("length") { return .Cut(said) }
+    if said.is_empty() { .Nothing } else { .Text(said) }
+}
+
+fn responses_event(v: std.json.Value) -> Event {
+    match member(v, "type").as_str() ?? "" {
+        "response.output_text.delta" => .Text(member(v, "delta").as_str() ?? ""),
+        "response.completed" => .End,
+        "response.incomplete" => .Cut(""),
+        "error" | "response.failed" => {
+            let inner = error_text(member(v, "response"))
+            .Failed(if inner.is_empty() { error_text(v) } else { inner })
+        }
+        "response.refusal.done" => .Failed("the model refused to answer"),
+        _ => .Nothing,
+    }
+}
+
+const MARK: str = "[redacted]"
+
+/// A server's message, safe to show: without the key or anything that looks like one, on one line,
+/// and short.
+pub fn Endpoint.safe_message(e: Endpoint, message: str) -> str {
+    let clean = message.clone()
+    if e.key is .Some(k) { if !k.is_empty() { clean = std.text.replace(clean, k, MARK) } }
+    let out: str = ""
+    for word in std.text.split(deskmarshal.py.squash(clean), " ") {
+        if !out.is_empty() { out.push(" ") }
+        out.push(if std.text.contains(word, "sk-") { MARK } else { word })
+    }
+    let kept = deskmarshal.py.prefix(out, 200)
+    if deskmarshal.py.is_printable(kept) { kept } else { deskmarshal.py.repr(kept) }
+}

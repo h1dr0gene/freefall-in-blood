@@ -1,0 +1,262 @@
+/// Every plan, place and key code in Freefall's own fixture, against what its Python brain answered.
+namespace deskmarshal.act
+
+fn fixture() -> std.json.Value needs { std.sys.Fs } {
+    let packed = std.sys.Fs.read("fixtures/lines_cases.json.gz") catch { _ => [] }
+    let bytes = std.compress.gzip.decompress(packed, 64_000_000) catch { _ => [] }
+    field(std.json.Value.parse_bytes(bytes) catch { _ => .Null }, "act")
+}
+
+fn field(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn item(v: std.json.Value, i: u64) -> std.json.Value {
+    if v.at_view(i) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn real(v: std.json.Value, i: u64) -> f64 { item(v, i).as_f64() ?? 0.0 }
+
+fn read_mapping(v: std.json.Value) -> Option<Mapping> {
+    if v.is_null() { return .None }
+    .Some(Mapping {
+        shot_w: item(v, 0).as_i64() ?? 0,
+        shot_h: item(v, 1).as_i64() ?? 0,
+        origin_x: real(v, 2),
+        origin_y: real(v, 3),
+        width_pt: real(v, 4),
+        height_pt: real(v, 5),
+    })
+}
+
+fn read_texts(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { out.push(item(v, i).as_str() ?? "") }
+    out
+}
+
+fn read_args(v: std.json.Value) -> deskmarshal.lines.Args {
+    let out = deskmarshal.lines.Args.new()
+    match v {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let x = values.get(i).clone()
+                let arg: deskmarshal.lines.Arg = if x.as_i64() is .Some(n) {
+                    .Int(n)
+                } else if x.as_str() is .Some(t) {
+                    .Text(t)
+                } else if x.as_bool() is .Some(b) {
+                    .Flag(b)
+                } else if x.is_array() {
+                    .Texts(read_texts(x))
+                } else {
+                    .Json(x)
+                }
+                out.set(keys.get(i), move arg)
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Same values. Python writes a whole float as `3.0`, so numbers are compared by value.
+fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.as_f64() is .Some(x) {
+        if b.as_f64() is .Some(y) { return x == y }
+        return false
+    }
+    if a.is_array() && b.is_array() {
+        if a.len() != b.len() { return false }
+        for i in 0..a.len() {
+            if !same(item(a, i), item(b, i)) { return false }
+        }
+        return true
+    }
+    a.encode() == b.encode()
+}
+
+fn text_or_null(t: Option<str>) -> std.json.Value {
+    if t is .Some(s) { return .Str { value: s.clone() } }
+    .Null
+}
+
+fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: move items.items } }
+
+/// An event in the fixture's own order.
+fn row(e: Event) -> std.json.Value {
+    let x: std.json.Value = .Null
+    let y: std.json.Value = .Null
+    if e.at is .Some(p) {
+        x = std.json.Value.from_f64(p.x)
+        y = std.json.Value.from_f64(p.y)
+    }
+    let key: std.json.Value = .Null
+    let code: std.json.Value = .Null
+    if e.key is .Some(k) {
+        key = .Str { value: k.0.clone() }
+        code = std.json.Value.from_u64(k.1.to_u64())
+    }
+    list([
+        .Str { value: e.kind.clone() }, x, y, .Str { value: e.button.clone() },
+        std.json.Value.from_i64(e.click_state), code, key, std.json.Value.from_u64(e.flags),
+        text_or_null(e.text), std.json.Value.from_i64(e.dx), std.json.Value.from_i64(e.dy),
+        std.json.Value.from_i64(e.ms),
+    ])
+}
+
+fn held_row(h: Held) -> std.json.Value {
+    let keys: Vec<std.json.Value> = []
+    for k in h.keys { keys.push(.Str { value: k.clone() }) }
+    list([list(move keys), text_or_null(h.button), std.json.Value.from_u64(h.flags()), .Str { value: h.describe() }])
+}
+
+/// What differs from Python in one case, or "".
+fn difference(c: std.json.Value) -> str {
+    let given = field(c, "in")
+    let want = field(c, "out")
+    let held = Held {
+        keys: read_texts(item(field(given, "held"), 0)),
+        button: item(field(given, "held"), 1).as_str(),
+    }
+    let verb = field(given, "verb").as_str() ?? ""
+    let error: str = ""
+    let events: Vec<Event> = try {
+        if verb == "<release_all>" {
+            release_all(mut held)?
+        } else {
+            plan(verb, read_args(field(given, "args")), read_mapping(field(given, "m")), mut held)?
+        }
+    } catch {
+        CannotPlan { why } => {
+            error = if why == .NoMapping { "ValueError" } else { "invalid" }
+            []
+        }
+    }
+    if error != (field(want, "error").as_str() ?? "") { return "error '$error'" }
+    if !same(held_row(held), field(want, "held")) { return "held ${held_row(held).encode()}" }
+    if !error.is_empty() { return "" }
+    let rows: Vec<std.json.Value> = []
+    let said: Vec<std.json.Value> = []
+    for e in events {
+        rows.push(row(e))
+        // Python leaves a space after `cursor` when the button has no name: so do we.
+        said.push(.Str { value: e.describe() })
+    }
+    let got = list(move rows)
+    if !same(got, field(want, "events")) { return "events ${got.encode()}" }
+    let shown = list(move said)
+    if !same(shown, field(want, "desc")) { return "described ${shown.encode()}" }
+    ""
+}
+
+test "every plan matches Python" {
+    provide { std.sys.Host } {
+        let cases = field(fixture(), "plans")
+        let wrong: u64 = 0
+        for i in 0..cases.len() {
+            let c = item(cases, i)
+            let d = difference(c)
+            if !d.is_empty() {
+                wrong += 1
+                if wrong < 6 { std.sys.Stdio.eprintln("${field(c, "in").encode()}\n  $d") }
+            }
+        }
+        std.sys.Stdio.eprintln("event plans: ${cases.len()} cases, $wrong differences")
+        assert cases.len() == 291
+        assert wrong == 0
+    }
+}
+
+test "every place on the screen matches Python" {
+    provide { std.sys.Host } {
+        let cases = field(fixture(), "maps")
+        let wrong: u64 = 0
+        for i in 0..cases.len() {
+            let c = item(cases, i)
+            let given = field(c, "in")
+            let .Some(m) = read_mapping(field(given, "m")) else {
+                wrong += 1
+                continue
+            }
+            let x = real(field(given, "a"), 0)
+            let y = real(field(given, "a"), 1)
+            let got: std.json.Value = match field(given, "op").as_str() ?? "" {
+                "to_shot" => {
+                    if m.to_shot(x, y) is .Some(p) {
+                        list([std.json.Value.from_i64(p.x), std.json.Value.from_i64(p.y)])
+                    } else {
+                        .Null
+                    }
+                }
+                "to_global" => {
+                    let p = m.to_global(x, y)
+                    list([std.json.Value.from_f64(p.x), std.json.Value.from_f64(p.y)])
+                }
+                _ => {
+                    let p = m.scale_delta(x, y)
+                    list([std.json.Value.from_f64(p.x), std.json.Value.from_f64(p.y)])
+                }
+            }
+            if !same(got, field(c, "out")) {
+                wrong += 1
+                if wrong < 6 { std.sys.Stdio.eprintln("${c.encode()}\n  ${got.encode()}") }
+            }
+        }
+        std.sys.Stdio.eprintln("places: ${cases.len()} cases, $wrong differences")
+        assert cases.len() == 200
+        assert wrong == 0
+    }
+}
+
+test "every key code matches Python" {
+    provide { std.sys.Host } {
+        let codes = field(field(fixture(), "keys"), "codes")
+        let wrong: u64 = 0
+        match codes {
+            .Object { keys, values } => {
+                for i in 0..keys.len() {
+                    let want = values.get(i).as_u64() ?? 999
+                    let got = if deskmarshal.lines.key_code(keys.get(i)) is .Some(n) { n.to_u64() } else { 998 }
+                    if got != want { wrong += 1 }
+                }
+            }
+            _ => {}
+        }
+        std.sys.Stdio.eprintln("key codes: ${codes.len()} cases, $wrong differences")
+        assert codes.len() > 60
+        assert wrong == 0
+    }
+}
+
+test "typed text is cut between glyphs" {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    let flag = "\u{1F1EB}\u{1F1F7}"
+    for g in [family, flag, "\u{1F44D}\u{1F3FD}", "e\u{301}", "\u{6F22}", "\u{2764}\u{FE0F}"] {
+        for k in 16..21 {
+            let text: str = ""
+            for _ in 0..k { text.push("a") }
+            text.push(g)
+            for _ in 0..25 { text.push("b") }
+            let joined: str = ""
+            let whole: u64 = 0
+            for c in type_chunks(text, TYPE_CHUNK) {
+                assert units(deskmarshal.py.chars(c)) <= TYPE_CHUNK
+                if std.text.contains(c, g) { whole += 1 }
+                joined.push(c)
+            }
+            assert joined == text
+            assert whole == 1
+        }
+    }
+    let long: str = "e"
+    for _ in 0..40 { long.push("\u{301}") }
+    let joined: str = ""
+    for c in type_chunks(long, TYPE_CHUNK) {
+        assert units(deskmarshal.py.chars(c)) <= TYPE_CHUNK
+        joined.push(c)
+    }
+    assert joined == long
+}

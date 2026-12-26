@@ -1,0 +1,90 @@
+/// Where a model is and how to reach it: `openai:NAME`, `openrouter:NAME`, `ollama:NAME`,
+/// `lmstudio:NAME`, `vllm:NAME` or `openai-compatible:NAME`.
+namespace deskmarshal.model
+
+/// The two ways OpenAI's servers, and those that copy them, take a request.
+@derive(Copy, Eq)
+pub enum Api {
+    /// `/responses`: OpenAI itself.
+    Responses,
+    /// `/chat/completions`: everyone else.
+    Chat,
+}
+
+pub struct Endpoint {
+    pub vendor: str,
+    pub model: str,
+    pub base_url: str,
+    pub api: Api,
+    /// Sent to `base_url` only, never shown.
+    pub key: Option<str>,
+}
+
+/// A model that cannot be used as asked, and what to do about it.
+pub struct BadModel {
+    pub why: str,
+}
+
+struct Vendor {
+    name: str,
+    base_url: str,
+    /// The variable that holds the key.
+    key: str,
+    needs_key: bool,
+}
+
+const VENDORS: [Vendor; 6] = [
+    Vendor { name: "openai", base_url: "https://api.openai.com/v1", key: "OPENAI_API_KEY", needs_key: true },
+    Vendor { name: "openrouter", base_url: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", needs_key: true },
+    Vendor { name: "ollama", base_url: "http://127.0.0.1:11434/v1", key: "OLLAMA_API_KEY", needs_key: false },
+    Vendor { name: "lmstudio", base_url: "http://127.0.0.1:1234/v1", key: "LMSTUDIO_API_KEY", needs_key: false },
+    Vendor { name: "vllm", base_url: "http://127.0.0.1:8000/v1", key: "VLLM_API_KEY", needs_key: false },
+    Vendor { name: "openai-compatible", base_url: "http://127.0.0.1:8000/v1", key: "OPENAI_COMPATIBLE_API_KEY", needs_key: false },
+]
+
+/// The host in a URL, without its port.
+pub fn host_of(url: str) -> str {
+    let from: u64 = 0
+    if std.text.contains(url, "://") { from = (std.text.find(url, "://") ?? 0) + 3 }
+    let end = from
+    let bracket = from < url.len() && url.byte(from) == '['
+    while end < url.len() {
+        let c = url.byte(end)
+        if c == '/' || c == '?' || c == '#' || (c == ':' && !bracket) { break }
+        end += 1
+        if c == ']' { break }
+    }
+    url[from..end].clone()
+}
+
+/// Whether the host is this computer.
+pub fn is_loopback(host: str) -> bool { host == "localhost" || host == "127.0.0.1" || host == "[::1]" }
+
+/// Read `vendor:model`. Screenshots and the key go to this address, so anything but this computer
+/// must be reached over https.
+pub fn Endpoint.read(spec: str, base_url: str) -> Endpoint needs { std.sys.Env } fails { BadModel } {
+    let cut = std.text.find(spec, ":") catch { std.NotFound { .. } => fail unknown(spec) }
+    let name = spec[0..cut].clone()
+    let model = spec[cut + 1..].clone()
+    if model.is_empty() { fail BadModel { why: "no model name after \"$name:\"" } }
+    for v in VENDORS {
+        if v.name != name { continue }
+        let url = if base_url.is_empty() { v.base_url.clone() } else { base_url.clone() }
+        while std.text.ends_with(url, "/") { url = url[0..url.len() - 1].clone() }
+        let secure = std.text.starts_with(url, "https://")
+        if !secure && !std.text.starts_with(url, "http://") { fail BadModel { why: "the address must start with https:// or http://" } }
+        if std.text.contains(url, "@") { fail BadModel { why: "the address must not hold a user name or a password" } }
+        if !secure && !is_loopback(host_of(url)) {
+            fail BadModel { why: "http:// is not encrypted, so it only works with a model on this computer; use https://" }
+        }
+        let key = std.sys.Env.var(v.key)
+        if key is .Some(k) { if k.is_empty() { key = .None } }
+        if v.needs_key && key is .None { fail BadModel { why: "no key: set ${v.key}" } }
+        return Endpoint { api: if name == "openai" { .Responses } else { .Chat }, vendor: name, model, base_url: url, key }
+    }
+    fail unknown(spec)
+}
+
+fn unknown(spec: str) -> BadModel {
+    BadModel { why: "unknown model \"$spec\"; write openai:NAME, openrouter:NAME, ollama:NAME, lmstudio:NAME, vllm:NAME or openai-compatible:NAME" }
+}

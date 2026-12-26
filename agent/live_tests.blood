@@ -1,0 +1,106 @@
+namespace deskmarshal.agent
+
+fn screen() -> deskmarshal.act.Mapping {
+    deskmarshal.act.Mapping { shot_w: 1440, shot_h: 900, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
+}
+
+fn live() -> Live fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize } { Live.new("x", 6, .Macos, .Pixels, screen())? }
+
+/// What the app would see: the outcome, the line and the kinds of its events.
+fn seen(s: Step) -> str {
+    let out = "${s.answer.outcome} ${s.answer.line}"
+    for e in s.events { out.push(" ${e.kind}") }
+    "$out; "
+}
+
+test "an allowed line becomes events, and a yes from the user ends the turn" {
+    let l = live()?
+    let log: str = ""
+    l.hear("move 10 10\nclick 1 2\nclick 3 4\n", { s =>
+        log.push(seen(s))
+        if s.answer.outcome == "run" { Reply.Ran } else { Reply.RanLate }
+    })
+    assert log == "run move 10 10 mouse_move; score click 1 2 mouse_move mouse_down mouse_up; "
+    assert !l.listening()
+    l.end_turn(false, { _s => Reply.Ran })?
+    assert l.listening()
+    assert std.text.contains(l.context(), "Confirmed commands: move 10 10; click 1 2\n")
+    assert !std.text.contains(l.context(), "dry-run")
+}
+
+test "after a refused line, the rest of the reply does not run" {
+    let l = live()?
+    let log: str = ""
+    l.hear("type \"sudo reboot\"\npress return\n", { s =>
+        log.push(seen(s))
+        Reply.Ran
+    })
+    l.end_turn(false, { s =>
+        log.push(seen(s))
+        Reply.Ran
+    })?
+    assert log == "refuse type \"sudo reboot\"; "
+    assert std.text.contains(l.context(), "the lines after it did not run")
+}
+
+test "what the user declines is not held, not confirmed and not tried again" {
+    let l = live()?
+    l.hear("press cmd+q\nclick 1 1\n", { _s => Reply.Declined })
+    l.end_turn(false, { _s => Reply.Ran })?
+    assert std.text.contains(l.context(), "the user said no to press cmd+q")
+    assert std.text.contains(l.context(), "Confirmed commands: none")
+}
+
+test "held keys are let go while the user is asked, and at the end of the turn" {
+    let l = live()?
+    let log: str = ""
+    l.hear("hold cmd\npress q\n", { s =>
+        log.push(seen(s))
+        if s.own { assert s.answer.line == "release all" }
+        if s.answer.outcome == "run" { Reply.Ran } else { Reply.RanLate }
+    })
+    assert log == "run hold cmd key_down; run release all key_up; ask press q key_down key_down key_up; "
+    log = ""
+    l.end_turn(false, { s =>
+        log.push(seen(s))
+        Reply.Ran
+    })?
+    assert log == "run release all key_up; "
+    assert std.text.contains(l.context(), "Held modifiers: none")
+}
+
+test "with the mouse button down, letting go is not a new question, and any other question is refused" {
+    let l = live()?
+    let log: str = ""
+    l.hear("hold mouse left\nmove 5 5\nrelease mouse\n", { s =>
+        log.push(seen(s))
+        Reply.Ran
+    })
+    assert log == "score hold mouse left mouse_down; run move 5 5 mouse_drag; run release mouse mouse_up; "
+    log = ""
+    l.hear("hold mouse left\npress cmd+q\n", { s =>
+        log.push(seen(s))
+        Reply.Ran
+    })
+    assert log == "score hold mouse left mouse_down; "
+    assert !l.listening()
+}
+
+test "stop ends everything" {
+    let l = live()?
+    let count: u64 = 0
+    l.hear("move 1 1\nmove 2 2\n", { _s =>
+        count += 1
+        Reply.Stop
+    })
+    assert count == 1
+    assert l.session.end == .Some(.Stopped)
+}
+
+test "a script stops at the first line that does not run" {
+    let l = live()?
+    assert l.play("press cmd+c", { _s => Reply.Ran })? == ""
+    assert std.text.contains(l.play("type \"sudo reboot\"", { _s => Reply.Ran })?, "refused")
+    assert std.text.contains(l.play("click 1 1", { _s => Reply.Declined })?, "the user said no")
+    assert std.text.contains(l.play("hello there", { _s => Reply.Ran })?, "not a command")
+}

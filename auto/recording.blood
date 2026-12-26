@@ -1,0 +1,50 @@
+/// What ran in a session, to do it again later.
+namespace deskmarshal.auto
+
+pub struct Past {
+    pub verb: str,
+    pub line: str,
+    /// Milliseconds since the line before it, or since the session began.
+    pub after_ms: u64,
+}
+
+pub struct Recording {
+    pub task: str,
+    pub steps: Vec<Past>,
+    /// The screenshots' size in pixels, and the display's in points.
+    pub screen: deskmarshal.act.Mapping,
+    /// Whether every screenshot had that size.
+    pub one_screen: bool,
+    last_ns: u64,
+}
+
+pub fn Recording.new(task: str, screen: deskmarshal.act.Mapping, now_ns: u64) -> Recording {
+    Recording { task: task.clone(), steps: [], screen, one_screen: true, last_ns: now_ns }
+}
+
+/// A new screenshot.
+pub fn Recording.see(mut r: Recording, m: deskmarshal.act.Mapping) {
+    let s = r.screen
+    if m.shot_w != s.shot_w || m.shot_h != s.shot_h || m.width_pt != s.width_pt || m.height_pt != s.height_pt { r.one_screen = false }
+}
+
+/// A line that ran. What only spoke to the user is not kept.
+pub fn Recording.add(mut r: Recording, verb: str, line: str, now_ns: u64) {
+    if verb == "say" || verb == "note" || verb == "done" { return }
+    let after_ms = (now_ns - r.last_ns) / 1_000_000
+    r.last_ns = now_ns
+    r.steps.push(Past { verb: verb.clone(), line: line.clone(), after_ms })
+}
+
+/// Whether the same lines would do the same thing: only the keyboard was used, so nothing depends
+/// on where a window is.
+pub fn Recording.is_steady(r: Recording) -> bool {
+    if !r.one_screen { return false }
+    for s in r.steps {
+        match s.verb {
+            "press" | "type" | "wait" | "hold" | "release" => {}
+            _ => return false,
+        }
+    }
+    r.steps.len() > 0
+}

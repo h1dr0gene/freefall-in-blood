@@ -1,0 +1,228 @@
+/// A live session: each line that may run becomes mouse and keyboard events, one at a time, and the
+/// next line waits until the app says what happened.
+///
+/// It stops hearing the model as soon as something is not as the model expects. Later lines of the
+/// same reply were written for a screen that no longer exists: after a refused `type`, the `press
+/// return` that follows would send something else. The model then gets a fresh screenshot.
+namespace deskmarshal.agent
+
+/// One line to carry out, or to show when it was refused.
+pub struct Step {
+    pub answer: Answer,
+    pub verb: str,
+    /// What the line says, for `say` and `done`.
+    pub text: str,
+    pub events: Vec<deskmarshal.act.Event>,
+    /// Deskmarshal's own: the model did not write this line, and it must not be recorded.
+    pub own: bool = false,
+}
+
+/// What became of a step.
+pub enum Reply {
+    Ran,
+    /// It ran after the user was asked, so the screen may have changed since the screenshot.
+    RanLate,
+    Declined,
+    Failed(str),
+    /// No more steps: the user pressed stop, or the app is gone.
+    Stop,
+}
+
+pub struct Live {
+    pub session: Session,
+    mapping: deskmarshal.act.Mapping,
+    held: deskmarshal.act.Held,
+    /// The rest of this reply is ignored.
+    over: bool,
+}
+
+/// `m` is the first screenshot's.
+pub fn Live.new(task: str, max_turns: u64, platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, m: deskmarshal.act.Mapping) -> Live
+    fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize }
+{
+    Live {
+        session: Session.new(task, max_turns, platform, space, m.shot_w, m.shot_h)?,
+        mapping: m,
+        held: deskmarshal.act.Held.new(),
+        over: false,
+    }
+}
+
+/// A new screenshot, before a turn.
+pub fn Live.look(mut l: Live, m: deskmarshal.act.Mapping) fails { deskmarshal.lines.NoFrameSize } {
+    l.mapping = m
+    l.session.width = m.shot_w
+    l.session.height = m.shot_h
+    l.session.parser = new_parser(l.session.gate.platform, l.session.space, m.shot_w, m.shot_h)?
+}
+
+/// What the model reads this turn.
+pub fn Live.context(l: Live) -> str {
+    deskmarshal.model.build_context(l.session.progress, l.session.width, l.session.height, l.session.space, false)
+}
+
+/// Whether more of the reply is wanted.
+pub fn Live.listening(l: Live) -> bool { !l.over && l.session.end is .None }
+
+/// Read more of the reply, and carry out each line that is complete.
+pub fn Live.hear(mut l: Live, chunk: str, perform: |Step| -> Reply) {
+    let parsed = l.session.parser.feed(chunk)
+    l.take(move parsed, perform)
+}
+
+/// Carry out one line of a script. Returns why it did not run, or "". A script has no eyes, so it
+/// must stop at the first line that does not run.
+pub fn Live.play(mut l: Live, line: str, perform: |Step| -> Reply) -> str fails { deskmarshal.lines.NoFrameSize } {
+    // The limit on strokes is for one reply of a model.
+    let m = l.mapping
+    if l.held.mouse() is .None { l.look(m)? }
+    let before = l.session.progress.confirmed.len()
+    l.session.progress.feedback = []
+    l.hear("$line\n", perform)
+    let ran = l.session.progress.confirmed.len() > before
+    l.over = false
+    if ran { return "" }
+    if l.session.progress.feedback.len() > 0 { return l.session.progress.feedback[0].clone() }
+    if l.session.end is .Some(.Stopped) { "stopped" } else { "this is not a command: ${deskmarshal.py.repr(line)}" }
+}
+
+/// The reply is over. Whatever is still held is let go: the model may take a minute to answer, and
+/// the user must not be left with a key or a mouse button down.
+pub fn Live.end_turn(mut l: Live, cut: bool, perform: |Step| -> Reply) fails { deskmarshal.lines.NoFrameSize } {
+    if cut || !l.listening() { l.session.parser.buffer = "" }
+    let rest = l.session.parser.flush()
+    l.take(move rest, perform)
+    let what = l.held.describe()
+    if l.let_go(false, perform) { l.tell("$what was released at the end of your reply") }
+    let _ = l.session.end_turn(cut)?
+    l.over = false
+}
+
+/// Release every key and the mouse button. Returns whether there was one.
+fn Live.let_go(mut l: Live, own: bool, perform: |Step| -> Reply) -> bool {
+    let events = deskmarshal.act.release_all(mut l.held) catch { _ => [] }
+    l.forget_keys()
+    if events.len() == 0 { return false }
+    l.show(Answer { outcome: "run", line: "release all", reason: "" }, "release", move events, own, perform)
+    true
+}
+
+/// A step whose outcome does not matter, except a stop.
+fn Live.show(mut l: Live, move answer: Answer, verb: str, move events: Vec<deskmarshal.act.Event>, own: bool, perform: |Step| -> Reply) {
+    if perform(Step { answer: move answer, verb: verb.clone(), text: "", events: move events, own }) is .Stop { l.session.end = .Some(.Stopped) }
+}
+
+fn Live.forget_keys(mut l: Live) {
+    l.held = deskmarshal.act.Held.new()
+    l.session.gate.held = []
+    l.session.progress.held = "none"
+}
+
+fn Live.tell(mut l: Live, what: str) { l.session.progress.feedback.push(what.clone()) }
+
+/// Hear no more of this reply, and say why.
+fn Live.cut_short(mut l: Live, why: str) {
+    l.over = true
+    l.tell("$why; the lines after it did not run")
+}
+
+fn Live.take(mut l: Live, move parsed: Vec<deskmarshal.lines.Parsed>, perform: |Step| -> Reply) {
+    for p in parsed {
+        if !l.listening() { return }
+        let a = verdict_on(l.session.gate, p)
+        match p {
+            .Rejected(r) => {
+                l.session.acted = true
+                l.cut_short("rejected ${deskmarshal.py.repr(r.raw)}: ${r.reason}")
+                l.show(move a, "", [], false, perform)
+            }
+            .Command(c) => l.carry_out(c, move a, perform),
+        }
+    }
+}
+
+/// Whether a command is for a part of Deskmarshal that does not exist here yet.
+fn is_missing(verb: str) -> bool {
+    match verb {
+        "move" | "click" | "double" | "drag" | "scroll" | "type" | "press" | "hold" | "release" | "wait" | "say" | "note" | "done" => false,
+        _ => true,
+    }
+}
+
+fn Live.carry_out(mut l: Live, c: deskmarshal.lines.Command, move a: Answer, perform: |Step| -> Reply) {
+    let said = c.as_written()
+    if c.verb != "say" && c.verb != "note" { l.session.acted = true }
+    if a.outcome != "refuse" && is_missing(c.verb) {
+        a.outcome = "refuse"
+        a.reason = "${c.verb} does not exist in this version"
+    }
+    if a.outcome == "refuse" {
+        l.cut_short("refused $said: ${a.reason}")
+        l.show(move a, c.verb, [], false, perform)
+        return
+    }
+    let dragging = l.held.mouse() is .Some(_)
+    // Letting go of the button is what was agreed to when it was pressed.
+    if dragging && c.verb == "release" && a.outcome == "score" {
+        a.outcome = "run"
+        a.reason = ""
+    }
+    let asks = a.outcome != "run"
+    if asks && dragging {
+        l.cut_short("$said did not run: the user must allow it first, and the mouse button was down")
+        return
+    }
+    // The user answers with the same keyboard, so held keys are let go for the question and
+    // pressed again after it.
+    let again: Vec<str> = if asks { l.held.keys.clone() } else { [] }
+    if again.len() > 0 {
+        let _ = l.let_go(true, perform)
+        if !l.listening() { return }
+    }
+    let events: Vec<deskmarshal.act.Event> = []
+    try {
+        for k in again {
+            let key = deskmarshal.lines.Args.new()
+            key.set_text("key", k)
+            events.append_move(deskmarshal.act.plan("hold", key, .None, mut l.held)?)
+        }
+        events.append_move(deskmarshal.act.plan(c.verb, c.args, .Some(l.mapping), mut l.held)?)
+    } catch {
+        deskmarshal.act.CannotPlan { .. } => {
+            l.cut_short("$said cannot run")
+            return
+        }
+    }
+    let text = match c.verb {
+        "say" | "done" => c.args.text("text"),
+        _ => "",
+    }
+    match perform(Step { answer: move a, verb: c.verb.clone(), text, events: move events }) {
+        .Ran => l.ran(c, again),
+        .RanLate => {
+            l.ran(c, again)
+            l.over = true
+        }
+        .Declined => {
+            // None of its events were sent, so nothing is held.
+            l.forget_keys()
+            l.cut_short("the user said no to $said, so do not try it again: find another way, or use say")
+        }
+        .Failed(why) => l.cut_short("$said failed: $why"),
+        .Stop => l.session.end = .Some(.Stopped),
+    }
+}
+
+/// Remember a line that ran, and the keys that were pressed `again` for it.
+fn Live.ran(mut l: Live, c: deskmarshal.lines.Command, again: [str]) {
+    match c.verb {
+        "done" => l.session.end = .Some(.Done),
+        "say" => l.session.spoke = true,
+        "note" => l.session.progress.notes.push(c.args.text("text")),
+        _ => {}
+    }
+    for k in again { l.session.gate.held.push(k.clone()) }
+    l.session.gate.note_ran(deskmarshal.gate.Line.of(c))
+    l.session.progress.held = held_text(l.session.gate.held)
+    l.session.progress.confirmed.push(c.as_written())
+}

@@ -1,0 +1,92 @@
+/// Asking a model over the network, and hearing its answer while it is still being written.
+namespace deskmarshal.model
+
+/// The model did not answer. `why` is safe to show.
+pub struct NoAnswer {
+    pub why: str,
+}
+
+/// The most a reply may hold. A real one is a few kilobytes.
+const MAX_REPLY_BYTES: u64 = 16_000_000
+const MAX_ERROR_BYTES: u64 = 64_000
+
+fn Endpoint.timeouts(e: Endpoint) -> http.ClientTimeout {
+    // A model on this computer may read a screenshot for minutes before its first word.
+    let wait: u64 = if is_loopback(host_of(e.base_url)) { 300_000 } else { 60_000 }
+    http.ClientTimeout { connect_ms: 10_000, headers_ms: wait, idle_ms: wait, total_ms: 0 }
+}
+
+fn Endpoint.failed(e: Endpoint, err: http.ClientError) -> NoAnswer {
+    let host = host_of(e.base_url)
+    let why = match err {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => "$host took too long to answer",
+            .Dns { .. } => "$host was not found: check the connection",
+            .Tls { detail, .. } => "no secure connection to $host: $detail",
+            .Connect { .. } => if is_loopback(host) { "nothing answers at ${e.base_url}: is ${e.vendor} running?" } else { "cannot connect to $host: check the connection" },
+            _ => "the connection to $host failed",
+        },
+        .Response { .. } => "$host sent a reply that cannot be read",
+    }
+    NoAnswer { why: e.safe_message(why) }
+}
+
+fn Endpoint.refused(e: Endpoint, status: u16, body: str) -> NoAnswer {
+    let v = std.json.decode<std.json.Value>(body) catch { _ => .Null }
+    let said = e.safe_message(error_text(v))
+    let hint = match status {
+        401 | 403 => " Check the key.",
+        404 => " The server has no model called \"${e.model}\", or the address is wrong.",
+        429 => " Wait a minute, or use another model.",
+        _ => "",
+    }
+    let detail = if said.is_empty() { "" } else { ": $said" }
+    NoAnswer { why: "HTTP $status from ${host_of(e.base_url)}$detail.$hint" }
+}
+
+/// Send the request and give `on_text` each piece of the answer as it arrives, until the reply ends
+/// or `on_text` returns false. Returns whether the reply was cut at its length limit.
+pub fn Endpoint.ask(e: Endpoint, r: Request, on_text: |str| -> bool) -> bool
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    let req = http.ClientRequest.post("${e.base_url}${e.api.path()}")
+        .with_json_body(e.body(r))
+        .with_timeout(e.timeouts())
+    if e.key is .Some(k) {
+        // The key itself must not reach a message.
+        req = req.with_header("Authorization", "Bearer $k") catch { _ => fail NoAnswer { why: "the key holds a character that a header cannot carry" } }
+    }
+    let local = is_loopback(host_of(e.base_url))
+    let config = http.StreamConfig { allow_http: local, allow_private_ips: local, max_body_bytes: .Some(MAX_REPLY_BYTES) }
+    try {
+        let s = http.HttpStream.open(req, config)?
+        defer http.HttpStream.close(move s)
+        if !s.is_ok() {
+            let body = s.read_all_text()?
+            fail e.refused(s.status(), if body.len() > MAX_ERROR_BYTES { "" } else { body })
+        }
+        let parser = http.SseParser.new()
+        let heard = false
+        loop {
+            let .Some(event) = s.next_sse(mut parser)? else { break }
+            heard = true
+            match e.api.event(event.data) {
+                .Text(t) => { if !on_text(t) { return false } }
+                .Cut(t) => {
+                    if !t.is_empty() { let _ = on_text(t) }
+                    return true
+                }
+                .End => return false,
+                .Failed(why) => fail NoAnswer { why: "${e.vendor}: ${e.safe_message(why)}" },
+                .Nothing => {}
+            }
+        }
+        if !heard { fail NoAnswer { why: "${host_of(e.base_url)} did not send a stream: is it a model server?" } }
+        if e.api == .Responses { fail NoAnswer { why: "the reply ended too early" } }
+        false
+    } catch {
+        NoAnswer { why } => fail NoAnswer { why },
+        err => fail e.failed(err),
+    }
+}

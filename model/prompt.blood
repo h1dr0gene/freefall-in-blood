@@ -1,0 +1,89 @@
+/// The two texts of every turn: how to answer, and where the task stands.
+namespace deskmarshal.model
+
+/// How many past lines the model is reminded of.
+const LAST_NOTES: u64 = 5
+const LAST_CONFIRMED: u64 = 12
+const LAST_FEEDBACK: u64 = 6
+
+/// Models that point on a grid of 0 to 1000 instead of in pixels.
+pub fn model_space(model: str) -> deskmarshal.lines.Space {
+    let low = deskmarshal.py.lower(model)
+    if std.text.contains(low, "gemini") { return .Grid }
+    let name = low.clone()
+    for part in std.text.split(low, "/") { name = part.clone() }
+    for family in ["qwen3-vl", "qwen3.5", "holo3", "holo-3"] {
+        if std.text.starts_with(name, family) {
+            let rest = name[family.len()..].clone()
+            if std.text.starts_with(family, "holo") { rest = after_minor(rest) }
+            if rest.is_empty() || rest.byte(0) == ':' || rest.byte(0) == '-' { return .Grid }
+        }
+    }
+    .Pixels
+}
+
+/// `rest` without a leading `.1`.
+fn after_minor(rest: str) -> str {
+    if rest.len() < 2 || rest.byte(0) != '.' { return rest.clone() }
+    let i: u64 = 1
+    while i < rest.len() && rest.byte(i) >= '0' && rest.byte(i) <= '9' { i += 1 }
+    if i == 1 { rest.clone() } else { rest[i..].clone() }
+}
+
+/// The same prompt, under this program's name.
+pub fn our_prompt(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space) -> str {
+    std.text.replace(system_prompt(platform, space), "Freefall", "Deskmarshal")
+}
+
+/// How the model must answer.
+pub fn system_prompt(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space) -> str {
+    let text: str = match platform {
+        .Macos => PROMPT_MACOS,
+        .Windows => PROMPT_WINDOWS,
+        .Linux => PROMPT_LINUX,
+    }
+    if space == .Grid { std.text.replace(text, PIXEL_NOTE, GRID_NOTE) } else { text }
+}
+
+/// Where a task stands.
+pub struct Progress {
+    pub task: str,
+    pub turn: u64 = 1,
+    pub max_turns: u64 = 6,
+    /// The keys held, as the model is told: `none` or `cmd+shift`.
+    pub held: str = "none",
+    /// The lines that ran, oldest first.
+    pub confirmed: Vec<str> = [],
+    /// What went wrong, oldest first.
+    pub feedback: Vec<str> = [],
+    /// What the model asked to remember.
+    pub notes: Vec<str> = [],
+}
+
+/// The last `n` items, joined.
+fn last(items: [str], n: u64, sep: str) -> str {
+    let out: str = ""
+    let from = if items.len() > n { items.len() - n } else { 0 }
+    for i in from..items.len() {
+        if i > from { out.push(sep) }
+        out.push(items[i])
+    }
+    out
+}
+
+/// What the model reads next to the screenshot. In a dry run nothing is executed, so it is told to
+/// go on as if every line had worked.
+pub fn build_context(p: Progress, width: i64, height: i64, space: deskmarshal.lines.Space, dry_run: bool) -> str {
+    let out = "Task: ${p.task}"
+    if p.notes.len() > 0 { out.push("\nNotes: ${last(p.notes, LAST_NOTES, " | ")}") }
+    out.push("\nScreenshot: ${width}x${height} px, captured at t=0.00s")
+    if space == .Grid { out.push("; write every X Y on the 0-1000 grid") }
+    out.push("\nHeld modifiers: ${p.held}")
+    out.push("\nConfirmed commands: ${if p.confirmed.len() > 0 { last(p.confirmed, LAST_CONFIRMED, "; ") } else { "none" }}")
+    if p.feedback.len() > 0 { out.push("\nFeedback: ${last(p.feedback, LAST_FEEDBACK, " | ")}") }
+    if dry_run { out.push("\n$DRY_RUN_NOTE") }
+    out.push("\nTurn ${p.turn} of ${p.max_turns}. Reply with command lines only.")
+    out
+}
+
+const DRY_RUN_NOTE: str = "Mode: dry-run. Commands are recorded, not executed, so the screenshot keeps showing the original screen. Assume every confirmed command worked. Do NOT repeat confirmed commands: continue with the next steps of the task, and write done \"summary\" once all steps are emitted."

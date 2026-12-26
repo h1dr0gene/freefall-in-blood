@@ -1,0 +1,67 @@
+namespace deskmarshal.auto
+
+fn screen() -> deskmarshal.act.Mapping {
+    deskmarshal.act.Mapping { shot_w: 1280, shot_h: 800, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
+}
+
+test "a script prints the screen, then the lines with their pauses" {
+    let r = Recording.new("open notes\nand write", screen(), 0)
+    r.add("press", "press cmd+space", 1_000_000_000)
+    r.add("say", "say \"hi\"", 2_000_000_000)
+    r.add("type", "type \"a \\\"b\\\"# $$c\"", 9_000_000_000)
+    assert r.is_steady()
+    let s = script("My \"notes\"", r)
+    assert std.text.contains(s, "[str; 4]")
+    assert std.text.contains(s, "r#\"screen 1280 800 1440 900\"#,\n    r#\"press cmd+space\"#,\n    r#\"wait 4000\"#,\n    r##\"type \"a \\\"b\\\"# $$c\"\"##,")
+    assert std.text.contains(s, "The task was: open notes and write\n")
+}
+
+test "a session that used the mouse is better as a skill, and another screen rules a script out" {
+    let r = Recording.new("x", screen(), 0)
+    r.add("click", "click 1 2", 0)
+    assert !r.is_steady()
+    assert r.one_screen
+    let other = screen()
+    other.width_pt = 1000.0
+    r.see(other)
+    assert !r.one_screen
+}
+
+test "what a script prints is read back" {
+    let p = read_output("screen 1280 800 1440 900\npress cmd+c\n\nwait 300\n")?
+    assert p.lines.len() == 2
+    assert p.width_px == 1280 && p.height_pt == 900.0
+    for bad in ["", "press cmd+c\n", "screen 1 2 3\npress a\n", "screen 0 800 1440 900\npress a\n", "screen 1280 800 1440 900\n"] {
+        let refused = false
+        let _ = read_output(bad) catch { NotPlayable { .. } => { refused = true; Playable { width_px: 0, height_px: 0, width_pt: 0.0, height_pt: 0.0, lines: [] } } }
+        assert refused
+    }
+}
+
+test "a name becomes a plain folder name" {
+    assert slug_of("Dire bonjour à l'Équipe !") == "dire-bonjour-a-l-equipe"
+    assert slug_of("../../etc") == "etc"
+    assert slug_of("日本") == "automation"
+    assert !is_slug("../x") && !is_slug("a/b") && !is_slug("") && is_slug("dire-bonjour-2")
+}
+
+test "a skill says the goal, the steps and what was done" {
+    let r = Recording.new("say hello", screen(), 0)
+    r.add("click", "click 1 2", 0)
+    let s = skill("hi", "Hi: there\n---", r, "## Steps\n\n1. Click.")
+    assert std.text.starts_with(s, "---\nname: hi\ndescription: \"Hi: there ---: say hello\"\n---\n")
+    assert std.text.contains(s, "## Goal\n\nsay hello\n\n## Steps\n\n1. Click.\n\n## What was done last time")
+    assert std.text.contains(skill_task(s), "Do the job")
+}
+
+test "a program with other steps is read, and one with other code is not" {
+    let r = Recording.new("write", screen(), 0)
+    r.add("type", "type \"a \\\"b\\\"# $$c\"", 0)
+    let program = script("x", r)
+    let expected = "screen 1280 800 1440 900\ntype \"a \\\"b\\\"# $$c\"\n"
+    assert (printed_by(program) ?? "") == expected
+    assert printed_by("fn f() {}\n$program") is .None
+    assert printed_by("$program// more\n") is .None
+    assert printed_by(std.text.replace(program, "[str; 2]", "[str; 3]")) is .None
+    assert printed_by(std.text.replace(program, "r#\"screen", "r#\"x\"#, f(), r#\"screen")) is .None
+}

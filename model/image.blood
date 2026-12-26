@@ -1,0 +1,71 @@
+/// The screenshot a model looks at.
+namespace deskmarshal.model
+
+pub struct Image {
+    pub width: i64,
+    pub height: i64,
+    /// `image/png` or `image/jpeg`.
+    pub kind: str,
+    pub bytes: Vec<u8>,
+}
+
+/// A file that is not a PNG or JPEG picture.
+@derive(Copy)
+pub struct NotAnImage {}
+
+fn starts_with(bytes: [u8], head: [u8]) -> bool {
+    if bytes.len() < head.len() { return false }
+    for i in 0..head.len() {
+        if bytes[i] != head[i] { return false }
+    }
+    true
+}
+
+fn big_endian(bytes: [u8], at: u64, n: u64) -> i64 {
+    let v: i64 = 0
+    for i in 0..n { v = v * 256 + bytes[at + i].to_i64() }
+    v
+}
+
+/// Width and height from the frame header of a JPEG, `(0, 0)` when there is none.
+fn jpeg_size(b: [u8]) -> (i64, i64) {
+    let i: u64 = 2
+    while i + 9 <= b.len() {
+        if b[i] != 0xFF { return (0, 0) }
+        let marker = b[i + 1]
+        if marker == 0xFF {
+            i += 1
+            continue
+        }
+        // C4, C8 and CC are tables and an extension; the other C0 to CF start a frame.
+        if marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
+            return (big_endian(b, i + 7, 2), big_endian(b, i + 5, 2))
+        }
+        // These stand alone, without a length.
+        if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8) {
+            i += 2
+            continue
+        }
+        i += 2 + big_endian(b, i + 2, 2).to_u64()
+    }
+    (0, 0)
+}
+
+/// Read a picture's type and size from its bytes.
+pub fn Image.read(move bytes: Vec<u8>) -> Image fails { NotAnImage } {
+    let png: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    let jpeg: [u8; 3] = [0xFF, 0xD8, 0xFF]
+    let kind: str = ""
+    let size: (i64, i64) = (0, 0)
+    if starts_with(bytes, png) && bytes.len() >= 24 {
+        kind = "image/png"
+        size = (big_endian(bytes, 16, 4), big_endian(bytes, 20, 4))
+    } else if starts_with(bytes, jpeg) {
+        kind = "image/jpeg"
+        size = jpeg_size(bytes)
+    }
+    if size.0 < 1 || size.1 < 1 { fail NotAnImage {} }
+    Image { width: size.0, height: size.1, kind, bytes: move bytes }
+}
+
+pub fn Image.data_url(i: Image) -> str { "data:${i.kind};base64,${std.enc.base64_str(i.bytes, .Standard)}" }

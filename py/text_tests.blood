@@ -1,0 +1,31 @@
+namespace deskmarshal.py
+
+test "lower follows Python" {
+    assert lower("CMD") == "cmd"
+    assert lower("A\u{1c89}B") == "a\u{1c89}b"
+    assert lower("\u{130}") == "i\u{307}"
+    assert lower("A\u{3a3}") == "a\u{3c2}"
+    assert lower("\u{3a3}A") == "\u{3c3}a"
+    assert lower("\u{212a}") == "k"
+}
+
+test "repr follows Python" {
+    assert repr("a'b") == "\"a'b\""
+    assert repr("a'b\"") == "'a\\'b\"'"
+    assert repr("x\u{200b}\u{1c}\u{e9}\u{10ffff}") == "'x\\u200b\\x1c\u{e9}\\U0010ffff'"
+}
+
+test "spaces, digits and rounding follow Python" {
+    assert strip("\u{1c} a \u{85}") == "a"
+    assert squash("a\u{1f}b  c ") == "a b c"
+    assert !is_printable("a\u{200b}")
+    assert is_printable("")
+    assert digit_value(0x663) == .Some(3)
+    assert digit_value('a') == .None
+    assert number("-\u{661}\u{662}.5") == .Some(-12)
+    assert number("2.5") == .Some(2)
+    assert number("3.5") == .Some(4)
+    assert number("2147483648") == .None
+    assert number("1.") == .None
+    assert prefix("h\u{e9}llo", 2) == "h\u{e9}"
+}

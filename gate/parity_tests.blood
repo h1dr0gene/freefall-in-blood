@@ -1,0 +1,251 @@
+/// Every case in Freefall's own gate fixture, checked against what its Python gate answered.
+/// `fixtures/gate_cases.json.gz` is the file the original ships for its Rust port.
+namespace deskmarshal.gate
+
+fn load(name: str) -> std.json.Value needs { std.sys.Fs } {
+    let packed = std.sys.Fs.read("fixtures/$name") catch { _ => [] }
+    let bytes = std.compress.gzip.decompress(packed, 64_000_000) catch { _ => [] }
+    std.json.Value.parse_bytes(bytes) catch { _ => .Null }
+}
+
+fn field(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn item(v: std.json.Value, i: u64) -> std.json.Value {
+    if v.at_view(i) is .Some(x) { return x.to_owned() }
+    .Null
+}
+
+fn string(v: std.json.Value) -> str { v.as_str() ?? "" }
+
+fn number(v: std.json.Value) -> u32 { (v.as_u64() ?? 0).to_u32() }
+
+fn strings(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { out.push(string(item(v, i))) }
+    out
+}
+
+/// A list of `[first, last]` ranges as the characters in them. Surrogates are not characters.
+fn domain(v: std.json.Value) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..v.len() {
+        let r = item(v, i)
+        let c = number(item(r, 0))
+        while c <= number(item(r, 1)) {
+            if is_scalar(c) { out.push(c) }
+            c += 1
+        }
+    }
+    out
+}
+
+/// Bit `i` of a string of hex digits, lowest bit first in each digit.
+fn bit(hex: str, i: u64) -> bool {
+    let d = hex_value(hex.byte(i / 4).to_u32()) ?? 0
+    (d >> (i % 4).to_u32()) & 1 == 1
+}
+
+/// How many characters of white space follow a Windows shell name. The original's own review
+/// accepts a refusal on such runs of 1,000 or more, where an engine may run out of budget.
+fn has_long_blank(cs: [u32]) -> bool {
+    let run: u64 = 0
+    for c in cs {
+        run = if deskmarshal.py.is_space(c) { run + 1 } else { 0 }
+        if run >= 1000 { return true }
+    }
+    false
+}
+
+/// Compare the normalized form and the three text answers of each `[text, flags, normalized?]`.
+fn check_texts(what: str, cases: std.json.Value) -> u64 needs { std.sys.Stdio } fails { BadPattern } {
+    let p = Patterns.new()?
+    let bad: u64 = 0
+    let stricter: u64 = 0
+    for i in 0..cases.len() {
+        let c = item(cases, i)
+        let text = string(item(c, 0))
+        let cs = deskmarshal.py.chars(text)
+        let want = number(item(c, 1))
+        let want_text = item(c, 2).as_str() ?? text
+        let normalized = normalize_for_deny(cs)
+        let got: u32 = if p.denies(normalized) { 1 } else { 0 }
+        if p.windows_denies(cs) { got += 2 }
+        if p.windows_asks(cs) { got += 4 }
+        if got == want && deskmarshal.py.text(normalized) == want_text { continue }
+        if got > want && has_long_blank(cs) {
+            stricter += 1
+            continue
+        }
+        if bad < 15 {
+            std.sys.Stdio.eprintln("${deskmarshal.py.prefix(deskmarshal.py.repr(text), 300)}\n  blood  $got ${deskmarshal.py.prefix(deskmarshal.py.repr(deskmarshal.py.text(normalized)), 300)}\n  python $want ${deskmarshal.py.prefix(deskmarshal.py.repr(want_text), 300)}")
+        }
+        bad += 1
+    }
+    std.sys.Stdio.eprintln("${cases.len()} $what, $bad differences, $stricter refused for lack of budget")
+    bad
+}
+
+test "typed texts are judged as in Python" {
+    provide { std.sys.Host } {
+        let texts = field(load("gate_cases.json.gz"), "texts")
+        assert texts.len() == 45429
+        assert check_texts("texts", texts)? == 0
+    }
+}
+
+test "probes and random texts are judged as in Python" {
+    provide { std.sys.Host } {
+        let f = load("gate_cases.json.gz")
+        let probes = field(f, "probes")
+        let fuzz = field(field(f, "fuzz"), "cases")
+        assert probes.len() == 991
+        assert fuzz.len() == 8000
+        assert check_texts("probes", probes)? == 0
+        assert check_texts("random texts", fuzz)? == 0
+    }
+}
+
+fn line_of(c: std.json.Value) -> Line {
+    Line {
+        verb: string(field(c, "verb")),
+        text: string(field(c, "text")),
+        keys: strings(field(c, "keys")),
+        key: field(c, "key").as_str(),
+        modifier: field(c, "modifier").as_bool() ?? false,
+    }
+}
+
+fn shown(v: Option<Verdict>) -> str {
+    if v is .Some(x) { return "${x.action.name()} ${x.reason}" }
+    "none"
+}
+
+test "keys, clicks and typed lines get the verdict Python gives" {
+    provide { std.sys.Host } {
+        let cases = field(load("gate_cases.json.gz"), "cases")
+        let gates: Vec<Gate> = [Gate.new(.Macos)?, Gate.new(.Windows)?, Gate.new(.Linux)?]
+        let bad: u64 = 0
+        for i in 0..cases.len() {
+            let c = item(cases, i)
+            let at: u64 = match string(field(c, "p")) {
+                "macos" => 0,
+                "windows" => 1,
+                _ => 2,
+            }
+            gates[at].held = strings(field(c, "g"))
+            gates[at].checks = true
+            let held = strings(field(c, "h"))
+            let line = line_of(field(c, "c"))
+            let ask = verdict(.Confirm, "risk 0.90 >= 0.5")
+            let off = gates[at].without_confirmations(line, ask, held)
+            let got = "${shown(gates[at].check(line, held))} | ${gates[at].needs_risk_check(line, held)}"
+            gates[at].checks = false
+            got = "$got ${gates[at].needs_risk_check(line, held)} | ${shown(.Some(off))}"
+            let v = field(c, "v")
+            let first = if v.is_array() { "${string(item(v, 0))} ${string(item(v, 1))}" } else { "none" }
+            let last = if field(c, "x").as_str() is .Some(x) { "confirm $x" } else { "allow risk 0.90 >= 0.5 (confirmations off)" }
+            let want = "$first | ${number(field(c, "r")) == 1} ${number(field(c, "o")) == 1} | $last"
+            if got != want {
+                if bad < 15 { std.sys.Stdio.eprintln("${c.encode()}\n  blood  $got\n  python $want") }
+                bad += 1
+            }
+        }
+        std.sys.Stdio.eprintln("${cases.len()} lines, $bad differences")
+        assert cases.len() == 11987
+        assert bad == 0
+    }
+}
+
+test "text templates are judged as in Python with every swept character" {
+    provide { std.sys.Host } {
+        let f = load("gate_cases.json.gz")
+        let all = domain(field(f, "domain"))
+        let sweeps = field(f, "sweeps")
+        let p = Patterns.new()?
+        let bad: u64 = 0
+        for s in 0..sweeps.len() {
+            let sweep = item(sweeps, s)
+            let template = string(field(sweep, "template"))
+            let windows = field(sweep, "windows").as_bool() ?? false
+            let bits = string(field(sweep, "deny"))
+            for i in 0..all.len() {
+                let one: str = ""
+                one.push_scalar(all[i])
+                let cs = deskmarshal.py.chars(std.text.replace(template, "{}", one))
+                let got = if windows { p.windows_denies(cs) } else { p.denies(normalize_for_deny(cs)) }
+                if got != bit(bits, i) {
+                    if bad < 15 { std.sys.Stdio.eprintln("$template with ${all[i]}: blood $got") }
+                    bad += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("${sweeps.len()} templates x ${all.len()} characters, $bad differences")
+        assert sweeps.len() == 50
+        assert all.len() > 10_000
+        assert bad == 0
+    }
+}
+
+test "held keys a client reports are named as in Python" {
+    provide { std.sys.Host } {
+        let f = load("gate_cases.json.gz")
+        let reported = field(f, "reported")
+        let names = field(reported, "names")
+        let bad: u64 = 0
+        for i in 0..names.len() {
+            let n = item(names, i)
+            let sent = string(item(n, 0))
+            let mac = string(item(n, 1))
+            if reported_name(sent, false) != mac { bad += 1 }
+            if reported_name(sent, true) != (item(n, 2).as_str() ?? mac) { bad += 1 }
+        }
+        let changed: std.Map<u64, str> = std.Map.new()
+        let chars = field(reported, "chars")
+        for i in 0..chars.len() {
+            let c = item(chars, i)
+            changed.insert(number(item(c, 0)).to_u64(), string(item(c, 1)))
+        }
+        let pad = string(field(reported, "pad"))
+        let all = domain(field(f, "domain"))
+        for i in 0..all.len() {
+            let one: str = ""
+            one.push_scalar(all[i])
+            let want = changed.get(all[i].to_u64()) ?? one
+            if reported_name(one, false) != want || reported_name(one, true) != want { bad += 1 }
+            if (reported_name("${one}ctrl$one", false) == "control") != bit(pad, i) { bad += 1 }
+        }
+        std.sys.Stdio.eprintln("${names.len()} names and ${all.len()} characters, $bad differences")
+        assert names.len() > 500
+        assert bad == 0
+    }
+}
+
+test "ignoring case folds the letters Python folds" {
+    provide { std.sys.Host } {
+        let fold = field(load("gate_cases.json.gz"), "fold")
+        let bad: u64 = 0
+        let seen: u64 = 0
+        match fold {
+            .Object { keys, values } => {
+                for k in 0..keys.len() {
+                    let p = Pattern.new("^(?:${keys.get(k)})$$", Flags { ignore_case: true })?
+                    let want: std.Map<u64, bool> = std.Map.new()
+                    for c in domain(values.get(k)) { want.insert(c.to_u64(), true) }
+                    for n in 0..0x3000 {
+                        let c: u32 = n.to_u32()
+                        let one: Vec<u32> = [c]
+                        if p.matches(one)? != (want.get(c.to_u64()) ?? false) { bad += 1 }
+                    }
+                    seen += 1
+                }
+            }
+            _ => {}
+        }
+        std.sys.Stdio.eprintln("$seen patterns, $bad differences")
+        assert seen == 27
+        assert bad == 0
+    }
+}

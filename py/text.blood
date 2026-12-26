@@ -1,0 +1,282 @@
+/// Text the way Python reads it. The original brain is written in Python, and its rules depend on
+/// what Python calls a space, a digit or a printable character, so these helpers follow the same
+/// Unicode tables (`py/tables.blood`) instead of Blood's own.
+namespace deskmarshal.py
+
+/// Whether `c` falls in one of the sorted, inclusive ranges of a flat table.
+pub fn in_ranges(table: [u32], c: u32) -> bool {
+    let lo: u64 = 0
+    let hi: u64 = table.len() / 2
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if c < table[mid * 2] {
+            hi = mid
+        } else if c > table[mid * 2 + 1] {
+            lo = mid + 1
+        } else {
+            return true
+        }
+    }
+    false
+}
+
+/// `c.isspace()`.
+pub fn is_space(c: u32) -> bool {
+    if c < 128 { return c == 32 || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) }
+    in_ranges(SPACE, c)
+}
+
+/// Whether `c` is an accent or another mark that joins the letter before it.
+pub fn is_combining(c: u32) -> bool { in_ranges(COMBINING, c) }
+
+/// `c.isprintable()`.
+pub fn is_printable_char(c: u32) -> bool {
+    if c < 127 { return c >= 32 }
+    in_ranges(PRINTABLE, c)
+}
+
+/// Whether `\w` matches `c`.
+pub fn is_word(c: u32) -> bool {
+    if c < 128 { return is_ascii_name(c) || (c >= '0' && c <= '9') }
+    in_ranges(WORD, c)
+}
+
+/// `[A-Za-z_]`.
+pub fn is_ascii_name(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+/// `[0-9]`.
+pub fn is_ascii_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+/// `[A-Za-z0-9]`.
+pub fn is_ascii_alnum(c: u32) -> bool { is_ascii_digit(c) || (is_ascii_name(c) && c != '_') }
+
+/// `[0-9A-Fa-f]`.
+pub fn is_hex(c: u32) -> bool {
+    is_ascii_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+/// A format character (category Cf), such as a zero-width space.
+pub fn is_format_char(c: u32) -> bool { in_ranges(FORMAT, c) }
+
+/// A non-ASCII character that turns into a URL delimiter once normalized.
+pub fn hides_url_delimiter(c: u32) -> bool { in_ranges(NFKC_URL_DELIMS, c) }
+
+/// The value of a decimal digit of any script. Every run in the table starts at zero.
+pub fn digit_value(c: u32) -> Option<u32> {
+    if c < 128 { return if is_ascii_digit(c) { .Some(c - '0') } else { .None } }
+    for i in 0..DIGITS.len() / 2 {
+        if c >= DIGITS[i * 2] && c <= DIGITS[i * 2 + 1] { return .Some((c - DIGITS[i * 2]) % 10) }
+    }
+    .None
+}
+
+/// Whether `\d` matches `c`.
+pub fn is_digit(c: u32) -> bool { digit_value(c).is_some() }
+
+/// The code points of `s`.
+pub fn chars(s: str) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(s.len())
+    for c in s.chars() {
+        let v: u32 = c
+        out.push(v)
+    }
+    out
+}
+
+/// The text these code points spell.
+pub fn text(cs: [u32]) -> str {
+    let out = std.text.with_capacity(cs.len())
+    for c in cs { out.push_scalar(c) }
+    out
+}
+
+/// `s.strip()` on code points: the range that stays.
+pub fn strip_range(cs: [u32]) -> (u64, u64) {
+    let from: u64 = 0
+    let to: u64 = cs.len()
+    while from < to && is_space(cs[from]) { from += 1 }
+    while to > from && is_space(cs[to - 1]) { to -= 1 }
+    (from, to)
+}
+
+/// `s.strip()`.
+pub fn strip(s: str) -> str {
+    let cs = chars(s)
+    let (from, to) = strip_range(cs)
+    text(cs.view_of()[from..to])
+}
+
+/// `s.isprintable()`.
+pub fn is_printable(s: str) -> bool {
+    for c in s.chars() {
+        if !is_printable_char(c) { return false }
+    }
+    true
+}
+
+/// `len(s)`.
+pub fn len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+/// `s[:n]`.
+pub fn prefix(s: str, n: u64) -> str {
+    let out: str = ""
+    let left = n
+    for c in s.chars() {
+        if left == 0 { break }
+        out.push_scalar(c)
+        left -= 1
+    }
+    out
+}
+
+/// `" ".join(s.split())`.
+pub fn squash(s: str) -> str {
+    let out: str = ""
+    let gap = false
+    for c in s.chars() {
+        if is_space(c) {
+            gap = true
+        } else {
+            if gap && !out.is_empty() { out.push(" ") }
+            gap = false
+            out.push_scalar(c)
+        }
+    }
+    out
+}
+
+/// `c.lower()` for one code point that needs no neighbours.
+fn lower_char(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    if !in_ranges(LOWERED, c) { return c }
+    let low: u32 = std.text.lower_char(std.text.Char(c))
+    low
+}
+
+fn is_cased(c: u32) -> bool {
+    let low: u32 = std.text.lower_char(std.text.Char(c))
+    let up: u32 = std.text.upper_char(std.text.Char(c))
+    low != c || up != c
+}
+
+/// `s.lower()`. A capital sigma that ends a word becomes the final form, as in Python.
+pub fn lower(s: str) -> str {
+    let cs = chars(s)
+    let out: str = ""
+    for i in 0..cs.len() {
+        let c = cs[i]
+        if c == 0x130 {
+            out.push_scalar('i')
+            out.push_scalar(0x307)
+        } else if c == 0x3A3 {
+            let ends = i + 1 == cs.len() || !is_cased(cs[i + 1])
+            out.push_scalar(if i > 0 && is_cased(cs[i - 1]) && ends { 0x3C2 } else { 0x3C3 })
+        } else {
+            out.push_scalar(lower_char(c))
+        }
+    }
+    out
+}
+
+/// The length of the number (`-?\d+(\.\d+)?`) at the start of `cs`, or 0.
+pub fn number_len(cs: [u32]) -> u64 {
+    let n = cs.len()
+    let i: u64 = if n > 0 && cs[0] == '-' { 1 } else { 0 }
+    let start = i
+    while i < n && is_digit(cs[i]) { i += 1 }
+    if i == start { return 0 }
+    if i + 1 < n && cs[i] == '.' && is_digit(cs[i + 1]) {
+        i += 1
+        while i < n && is_digit(cs[i]) { i += 1 }
+    }
+    i
+}
+
+/// Digits of any script as ASCII; other characters stay.
+fn ascii_digits(cs: [u32]) -> str {
+    let out: str = ""
+    for c in cs {
+        out.push_scalar(if digit_value(c) is .Some(v) { '0' + v } else { c })
+    }
+    out
+}
+
+/// `round(float(s))` when `s` is one number that fits a 32-bit integer.
+pub fn number(s: str) -> Option<i64> {
+    let cs = chars(s)
+    if cs.is_empty() || number_len(cs) != cs.len() { return .None }
+    let v = std.num.parse_f64(ascii_digits(cs)) ?? std.f64.INFINITY
+    if v < -2147483648.0 || v > 2147483647.0 { return .None }
+    .Some(std.f64.round_ties_even(v).to_i64())
+}
+
+/// `int(s)` for text that is only digits.
+pub fn int(cs: [u32]) -> i64 { std.num.parse_i64(ascii_digits(cs)) ?? 0 }
+
+/// `round(x)`: halves go to the even integer.
+pub fn round(x: f64) -> i64 { std.f64.round_ties_even(x).to_i64() }
+
+fn push_hex(mut out: str, c: u32, width: u32) {
+    let left = width
+    while left > 0 {
+        left -= 1
+        let d = (c >> (left * 4)) & 15
+        out.push_scalar(if d < 10 { '0' + d } else { 'a' + d - 10 })
+    }
+}
+
+/// `repr(s)`.
+pub fn repr(s: str) -> str {
+    let q: u32 = if s.contains("'") && !s.contains("\"") { '"' } else { '\'' }
+    let out: str = ""
+    out.push_scalar(q)
+    for c in s.chars() {
+        if c == q || c == '\\' {
+            out.push("\\")
+            out.push_scalar(c)
+        } else if c == '\t' {
+            out.push("\\t")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if is_printable_char(c) {
+            out.push_scalar(c)
+        } else if c <= 0xFF {
+            out.push("\\x")
+            push_hex(mut out, c, 2)
+        } else if c <= 0xFFFF {
+            out.push("\\u")
+            push_hex(mut out, c, 4)
+        } else {
+            out.push("\\U")
+            push_hex(mut out, c, 8)
+        }
+    }
+    out.push_scalar(q)
+    out
+}
+
+/// Split on runs of spaces and commas, without empty parts.
+pub fn split_args(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: str = ""
+    for c in s.chars() {
+        if is_space(c) || c == ',' {
+            if !word.is_empty() {
+                out.push(word.clone())
+                word = ""
+            }
+        } else {
+            word.push_scalar(c)
+        }
+    }
+    if !word.is_empty() { out.push(move word) }
+    out
+}

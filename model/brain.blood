@@ -1,0 +1,50 @@
+/// The model behind a task: a server that takes OpenAI's requests, or the user's ChatGPT plan.
+namespace deskmarshal.model
+
+/// One server, or one running Codex.
+pub struct Brain {
+    server: Option<Endpoint>,
+    plans: Vec<Codex>,
+}
+
+/// The name after `chatgpt:`, or `.None` for another provider.
+fn plan_model(spec: str) -> Option<str> {
+    if !std.text.starts_with(spec, "chatgpt:") { return .None }
+    .Some(spec[8..].clone())
+}
+
+/// The way this model points at the screen.
+pub fn spec_space(spec: str) -> deskmarshal.lines.Space {
+    // Codex may choose the model itself, and the original asks it for pixels.
+    if plan_model(spec) is .Some(_) { return .Pixels }
+    let at = std.text.find(spec, ":") catch { _ => return .Pixels }
+    model_space(spec[at + 1..])
+}
+
+pub fn Brain.open(spec: str, base_url: str) -> Brain
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
+    fails { BadModel, NoAnswer }
+{
+    if plan_model(spec) is .Some(name) {
+        if name.is_empty() { fail BadModel { why: "write chatgpt:default, or chatgpt: and a model's name" } }
+        return Brain { server: .None, plans: [Codex.open(name)?] }
+    }
+    Brain { server: .Some(Endpoint.read(spec, base_url)?), plans: [] }
+}
+
+/// Show the model a request, and give `on_text` its answer piece by piece until it returns false.
+/// Returns whether the answer was cut at its length limit.
+pub fn Brain.ask(mut b: Brain, r: Request, on_text: |str| -> bool) -> bool
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    if b.server is .Some(e) { return e.ask(r, on_text)? }
+    if b.plans.len() == 0 { fail stopped() }
+    b.plans[0].ask(r, on_text)?
+    false
+}
+
+pub fn Brain.close(move b: Brain) needs { std.sys.Process } {
+    let Brain { plans, .. } = move b
+    for c in move plans { Codex.close(move c) }
+}

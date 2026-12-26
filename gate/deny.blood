@@ -1,0 +1,240 @@
+/// The rules on typed text: dangerous shell commands are refused, changes to Microsoft Defender
+/// and commands that start another Deskmarshal ask first. A search that runs out of budget counts as
+/// a match: the gate fails closed.
+namespace deskmarshal.gate
+
+const ANY_CASE: Flags = Flags { ignore_case: true }
+const ANY_CASE_VERBOSE: Flags = Flags { ignore_case: true, verbose: true }
+
+/// Every pattern the gate reads with, compiled once.
+pub struct Patterns {
+    deny: Pattern,
+    windows: Pattern,
+    windows_anywhere: Pattern,
+    windows_ask: Pattern,
+    windows_command: Pattern,
+    windows_launch: Pattern,
+    command_word: Pattern,
+    shell_word: Pattern,
+    split_var: Pattern,
+    agent: Pattern,
+    checks_off: Pattern,
+}
+
+/// Compile the patterns. A gate without all of them must not run.
+pub fn Patterns.new() -> Patterns fails { BadPattern } {
+    Patterns {
+        deny: Pattern.new(DENY_TEXT, Flags { ignore_case: true, multiline: true })?,
+        windows: Pattern.new(WINDOWS_DENY_TEXT, ANY_CASE_VERBOSE)?,
+        windows_anywhere: Pattern.new(WINDOWS_DENY_TEXT_ANYWHERE, ANY_CASE_VERBOSE)?,
+        windows_ask: Pattern.new(WINDOWS_ASK_TEXT, ANY_CASE)?,
+        windows_command: Pattern.new(WINDOWS_DENY_COMMAND, ANY_CASE_VERBOSE)?,
+        windows_launch: Pattern.new(WINDOWS_DENY_LAUNCH, ANY_CASE_VERBOSE)?,
+        command_word: Pattern.new(WIN_COMMAND_WORD, ANY_CASE)?,
+        shell_word: Pattern.new(WIN_SHELL_WORD, ANY_CASE)?,
+        split_var: Pattern.new(WIN_SPLIT_VAR, Flags {})?,
+        agent: Pattern.new(std.text.replace(FREEFALL_AGENT, "(?:freefall|freefall)", "(?:freefall|deskmarshal)"), ANY_CASE_VERBOSE)?,
+        checks_off: Pattern.new(CHECKS_OFF, ANY_CASE)?,
+    }
+}
+
+/// Dangerous shell text, on any computer. Give it `normalize_for_deny`'s text.
+pub fn Patterns.denies(p: Patterns, normalized: [u32]) -> bool {
+    p.deny.matches(normalized) catch { TooHard {} => true }
+}
+
+/// A dangerous Windows command.
+pub fn Patterns.windows_denies(p: Patterns, text: [u32]) -> bool {
+    p.search_windows(text) catch { TooHard {} => true }
+}
+
+/// A change to Microsoft Defender's protection.
+pub fn Patterns.windows_asks(p: Patterns, text: [u32]) -> bool {
+    search_unescaped(p.windows_ask, text) catch { TooHard {} => true }
+}
+
+/// Search the text as written, then without the `^` cmd drops, then both again without the marks
+/// that show nothing.
+fn search_unescaped(p: Pattern, text: [u32]) -> bool fails { TooHard } {
+    if search_carets(p, text)? { return true }
+    let bare = drop_marks(text)
+    bare.len() != text.len() && search_carets(p, bare)?
+}
+
+fn search_carets(p: Pattern, text: [u32]) -> bool fails { TooHard } {
+    if p.matches(text)? { return true }
+    for c in text {
+        if c == '^' { return p.matches(drop_carets(drop_quoted_carets(text)))? }
+    }
+    false
+}
+
+fn Patterns.search_windows(p: Patterns, text: [u32]) -> bool fails { TooHard } {
+    if search_unescaped(p.windows, text)? { return true }
+    if search_unescaped(p.windows_anywhere, text)? && !starts_in_prose(text) { return true }
+    let caret = drop_escapes(drop_carets(drop_quoted_carets(drop_quotes(join_lines(join_lines(text, '^', " "), '`', " ")))), false)
+    if !same(caret, text) && p.windows.matches(caret)? { return true }
+    let readings: Vec<Vec<u32>> = []
+    push_new(mut readings, text.to_vec())
+    push_new(mut readings, p.normalize_windows(text, false)?)
+    push_new(mut readings, p.normalize_windows(text, true)?)
+    for i in 0..readings.len() {
+        if !p.command_word.matches(readings[i])? { continue }
+        if p.windows_command.matches(readings[i])? { return true }
+        if p.shell_word.matches(readings[i])? && p.windows_launch.matches(readings[i])? { return true }
+    }
+    false
+}
+
+/// Undo cmd's and PowerShell's escapes and quotes. With `expand`, also join a command name built
+/// from strings, and drop cmd variables inside a word.
+fn Patterns.normalize_windows(p: Patterns, text: [u32], expand: bool) -> Vec<u32> fails { TooHard } {
+    let out = join_lines(join_lines(text, '^', ""), '`', " ")
+    if expand { out = join_built_calls(out) }
+    out = drop_escapes(drop_quoted_carets(drop_quotes(out)), true)
+    if !expand { return out }
+    let kept: Vec<u32> = []
+    let last: u64 = 0
+    for (from, to) in p.split_var.find_all(out)? {
+        append(mut kept, out, last, from)
+        last = to
+    }
+    append(mut kept, out, last, out.len())
+    kept
+}
+
+/// Words after which `start` is a command and not prose.
+const NOT_PROSE: [str; 18] = [
+    "start", "saps", "start-process", "return", "throw", "exit", "call", "do", "else", "if",
+    "then", "elif", "time", "exec", "nohup", "env", "command", "winpty",
+]
+
+fn is_alnum(c: u32) -> bool { c != '_' && deskmarshal.py.is_word(c) }
+
+fn is_prose_mark(c: u32) -> bool {
+    c == '.' || c == ',' || c == '!' || c == '?' || c == '\'' || c == '-' || c == ':' || c == '\\' || c == '/'
+}
+
+/// Whether `word`, the one before `start`, makes it prose: it holds a letter and is no keyword.
+fn is_prose_word(word: [u32]) -> bool {
+    let has_letter = false
+    for c in word {
+        if is_alnum(c) && !deskmarshal.py.is_digit(c) { has_letter = true }
+    }
+    let end = word.len()
+    while end > 0 && is_prose_mark(word[end - 1]) && word[end - 1] != '-' && word[end - 1] != '\\' && word[end - 1] != '/' { end -= 1 }
+    has_letter && !is_one_of(deskmarshal.py.text(word[0..end]), NOT_PROSE)
+}
+
+/// Whether every `start` is a word of a sentence, as in "Please start rm work on the branch".
+pub fn starts_in_prose(text: [u32]) -> bool {
+    let plain: Vec<u32> = []
+    for c in text {
+        if is_invisible_mark(c) { continue }
+        if !deskmarshal.py.is_space(c) && !is_prose_mark(c) && !is_alnum(c) { return false }
+        plain.push(if c == 0x17F { 's' } else if c == 0x212A { 'k' } else { c })
+    }
+    let low = deskmarshal.py.chars(deskmarshal.py.lower(deskmarshal.py.text(plain)))
+    let found = false
+    // The word before the current one.
+    let before: (u64, u64) = (0, 0)
+    let i: u64 = 0
+    while i < low.len() {
+        if deskmarshal.py.is_space(low[i]) {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < low.len() && !deskmarshal.py.is_space(low[end]) { end += 1 }
+        let k = i
+        while k < end {
+            let left = k == i || !is_alnum(low[k - 1])
+            if left && starts(low, k, "if") && !is_alnum(at(low, k + 2)) { return false }
+            if starts(low, k, "start") {
+                if left && !is_alnum(at(low, k + 5)) {
+                    found = true
+                    if k > i || !is_prose_word(low[before.0..before.1]) { return false }
+                }
+                k += 5
+            } else {
+                k += 1
+            }
+        }
+        before = (i, end)
+        i = end
+    }
+    found
+}
+
+/// What a command that starts another Deskmarshal gets.
+@derive(Copy)
+pub enum Agent {
+    None,
+    Asks,
+    /// It also turns its own checks off.
+    ChecksOff,
+}
+
+/// Separators inside a quoted string do not end a command: make them spaces.
+fn mask_quoted(cs: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(cs.len())
+    let i: u64 = 0
+    while i < cs.len() {
+        let c = cs[i]
+        if c == '\'' || c == '"' {
+            let j = i + 1
+            while j < cs.len() && cs[j] != c && !is_line_break(cs[j]) { j += 1 }
+            if at(cs, j) == c {
+                while i <= j {
+                    out.push(if ends_command(cs[i]) { ' ' } else { cs[i] })
+                    i += 1
+                }
+                continue
+            }
+        }
+        out.push(c)
+        i += 1
+    }
+    out
+}
+
+fn ends_command(c: u32) -> bool { c == ';' || c == '&' || c == '|' || c == '`' || c == ')' || is_line_break(c) }
+
+/// Whether a shell starts a new command at `start`: at the start of a line, or after `;`, `&`, `|`
+/// or `$(`.
+fn at_command_position(cs: [u32], start: u64) -> bool {
+    let j = start
+    let broke = false
+    while j > 0 {
+        let c = cs[j - 1]
+        if c != '\'' && c != '"' && c != '(' && c != '`' && !deskmarshal.py.is_space(c) { break }
+        if is_line_break(c) { broke = true }
+        j -= 1
+    }
+    if j == 0 || broke { return true }
+    let c = cs[j - 1]
+    c == ';' || c == '&' || c == '|' || is_line_break(c) || (c == '$' && at(cs, j) == '(')
+}
+
+/// Whether the text starts another Freefall agent, or this one.
+pub fn Patterns.starts_agent(p: Patterns, text: [u32]) -> Agent {
+    p.search_agent(text) catch { TooHard {} => .ChecksOff }
+}
+
+fn Patterns.search_agent(p: Patterns, text: [u32]) -> Agent fails { TooHard } {
+    let readings: Vec<Vec<u32>> = []
+    push_new(mut readings, drop_continuations(text))
+    push_new(mut readings, drop_continuations(normalize_for_deny(text)))
+    let found: Agent = .None
+    for i in 0..readings.len() {
+        let t = readings[i].clone()
+        let masked = mask_quoted(t)
+        for (from, to) in p.agent.find_all(t)? {
+            let end = to
+            while end < t.len() && !ends_command(masked[end]) { end += 1 }
+            if at_command_position(t, from) && p.checks_off.matches(t.view_of()[to..end])? { return .ChecksOff }
+            found = .Asks
+        }
+    }
+    found
+}

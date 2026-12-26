@@ -1,0 +1,105 @@
+/// Key names: the ones the brain plans with, their aliases, combinations such as `cmd+shift+t`,
+/// and the macOS key code behind each name.
+namespace deskmarshal.lines
+
+/// Every key name, with its macOS virtual key code.
+pub const KEYS: [(str, u16); 88] = [
+    ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5),
+    ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12),
+    ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("o", 31),
+    ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40),
+    ("n", 45), ("m", 46), ("1", 18), ("2", 19), ("3", 20), ("4", 21),
+    ("6", 22), ("5", 23), ("9", 25), ("7", 26), ("8", 28), ("0", 29),
+    ("=", 24), ("+", 24), ("-", 27), ("]", 30), ("[", 33), ("'", 39),
+    (";", 41), ("\\", 42), (",", 43), ("/", 44), (".", 47), ("`", 50),
+    ("return", 36), ("tab", 48), ("space", 49), ("delete", 51), ("escape", 53), ("forwarddelete", 117),
+    ("home", 115), ("end", 119), ("pageup", 116), ("pagedown", 121), ("left", 123), ("right", 124),
+    ("down", 125), ("up", 126), ("help", 114), ("capslock", 57), ("f1", 122), ("f2", 120),
+    ("f3", 99), ("f4", 118), ("f5", 96), ("f6", 97), ("f7", 98), ("f8", 100),
+    ("f9", 101), ("f10", 109), ("f11", 103), ("f12", 111), ("volumeup", 72), ("volumedown", 73),
+    ("mute", 74), ("cmd", 55), ("shift", 56), ("option", 58), ("control", 59), ("fn", 63),
+    ("rightcmd", 54), ("rightshift", 60), ("rightoption", 61), ("rightcontrol", 62),
+]
+
+/// Other spellings, each with the name it stands for.
+pub const KEY_ALIASES: [(str, str); 43] = [
+    ("command", "cmd"), ("meta", "cmd"), ("super", "cmd"), ("win", "cmd"),
+    ("⌘", "cmd"), ("rightwin", "rightcmd"), ("rightalt", "rightoption"), ("rightctrl", "rightcontrol"),
+    ("alt", "option"), ("opt", "option"), ("⌥", "option"), ("ctrl", "control"),
+    ("ctl", "control"), ("⌃", "control"), ("⇧", "shift"), ("enter", "return"),
+    ("ret", "return"), ("↩", "return"), ("esc", "escape"), ("backspace", "delete"),
+    ("bksp", "delete"), ("del", "forwarddelete"), ("pgup", "pageup"), ("pgdn", "pagedown"),
+    ("page_up", "pageup"), ("page_down", "pagedown"), ("arrowleft", "left"), ("arrowright", "right"),
+    ("arrowup", "up"), ("arrowdown", "down"), ("spacebar", "space"), ("minus", "-"),
+    ("equal", "="), ("equals", "="), ("comma", ","), ("period", "."),
+    ("slash", "/"), ("backslash", "\\"), ("semicolon", ";"), ("quote", "'"),
+    ("backtick", "`"), ("grave", "`"), ("plus", "+"),
+]
+
+/// Modifier keys and their macOS flag bit. A right-hand key sets the same bit as its twin.
+pub const MODIFIER_FLAGS: [(str, u64); 9] = [
+    ("shift", 0x0002_0000), ("control", 0x0004_0000), ("option", 0x0008_0000),
+    ("cmd", 0x0010_0000), ("fn", 0x0080_0000), ("rightshift", 0x0002_0000),
+    ("rightcontrol", 0x0004_0000), ("rightoption", 0x0008_0000), ("rightcmd", 0x0010_0000),
+]
+
+/// The key code of a key name.
+pub fn key_code(name: str) -> Option<u16> {
+    for k in KEYS {
+        if k.0 == name { return .Some(k.1) }
+    }
+    .None
+}
+
+pub fn is_key(name: str) -> bool { key_code(name).is_some() }
+
+pub fn is_modifier(name: str) -> bool {
+    for m in MODIFIER_FLAGS {
+        if m.0 == name { return true }
+    }
+    false
+}
+
+/// The flag bits of these keys together. Keys that are not modifiers add nothing.
+pub fn modifier_flags(keys: [str]) -> u64 {
+    let out: u64 = 0
+    for k in keys {
+        for m in MODIFIER_FLAGS {
+            if m.0 == k { out |= m.1 }
+        }
+    }
+    out
+}
+
+/// The name the brain uses for a key, or `.None` for an unknown one. On Windows the key called
+/// Delete is forward delete, so `windows_keys` reads it that way.
+pub fn normalize_key(name: str, windows_keys: bool) -> Option<str> {
+    let k = deskmarshal.py.lower(deskmarshal.py.strip(name))
+    if k.is_empty() { return .None }
+    if deskmarshal.py.len(k) == 1 && is_key(k) { return .Some(k) }
+    if windows_keys && k == "delete" { return .Some("forwarddelete") }
+    for a in KEY_ALIASES {
+        if a.0 == k { return .Some(a.1.clone()) }
+    }
+    if is_key(k) { .Some(k) } else { .None }
+}
+
+/// `cmd+shift+t` as its three keys, or `.None` when one of them is unknown.
+pub fn parse_combo(combo: str, windows_keys: bool) -> Option<Vec<str>> {
+    let text = deskmarshal.py.strip(combo)
+    if text == "+" { return .None }
+    let joined = text.replace(" ", "")
+    let parts = joined.split("+")
+    if text.ends_with("++") && parts.len() >= 2 {
+        // `cmd++` is cmd and the plus key.
+        parts.truncate(parts.len() - 2)
+        parts.push("+")
+    }
+    let keys: Vec<str> = []
+    for p in parts {
+        if p.is_empty() { return .None }
+        let .Some(k) = normalize_key(p, windows_keys) else { return .None }
+        keys.push(move k)
+    }
+    if keys.is_empty() { .None } else { .Some(keys) }
+}

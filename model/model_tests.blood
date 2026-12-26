@@ -1,0 +1,113 @@
+/// What the model is told, against the original's own texts, and how its server's answers are read.
+namespace deskmarshal.model
+
+fn load(name: str) -> std.json.Value needs { std.sys.Fs } {
+    let packed = std.sys.Fs.read("fixtures/$name") catch { _ => [] }
+    let bytes = std.compress.gzip.decompress(packed, 64_000_000) catch { _ => [] }
+    std.json.Value.parse_bytes(bytes) catch { _ => .Null }
+}
+
+fn strings(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.to_owned().as_str() ?? "") } }
+    out
+}
+
+fn string(v: std.json.Value, key: str) -> str { member(v, key).as_str() ?? "" }
+
+fn space_of(v: std.json.Value) -> deskmarshal.lines.Space { if string(v, "space") == "norm1000" { .Grid } else { .Pixels } }
+
+test "the model reads the same texts as in Python" {
+    provide { std.sys.Host } {
+        let f = load("prompt_cases.json.gz")
+        let systems = member(f, "systems")
+        for i in 0..systems.len() {
+            let .Some(view) = systems.at_view(i) else { break }
+            let c = view.to_owned()
+            assert system_prompt(deskmarshal.gate.Platform.parse(string(c, "platform")) ?? .Linux, space_of(c)) == string(c, "text")
+        }
+        let contexts = member(f, "contexts")
+        for i in 0..contexts.len() {
+            let .Some(view) = contexts.at_view(i) else { break }
+            let c = view.to_owned()
+            let p = Progress {
+                task: string(c, "task"),
+                turn: member(c, "turn").as_u64() ?? 0,
+                max_turns: member(c, "max_turns").as_u64() ?? 0,
+                held: string(c, "held"),
+                confirmed: strings(member(c, "confirmed")),
+                feedback: strings(member(c, "feedback")),
+                notes: strings(member(c, "notes")),
+            }
+            let dry = member(c, "dry_run").as_bool() ?? false
+            assert build_context(p, member(c, "width").as_i64() ?? 0, member(c, "height").as_i64() ?? 0, space_of(c), dry) == string(c, "text")
+        }
+        assert systems.len() == 6
+        assert contexts.len() == 108
+    }
+}
+
+test "models that point on a grid are known by name" {
+    for name in ["qwen3-vl:8b", "qwen/qwen3.5-27b", "google/gemini-3.5-flash", "holo-3.1", "holo3", "Qwen3-VL"] { assert model_space(name) == .Grid }
+    for name in ["qwen2.5vl:7b", "gpt-6-luna", "qwen3-vlx", "holo-31", "llava"] { assert model_space(name) == .Pixels }
+}
+
+fn kind_of(e: Event) -> str {
+    match e {
+        .Text(t) => "text $t",
+        .End => "end",
+        .Cut(t) => "cut $t",
+        .Failed(why) => "failed $why",
+        .Nothing => "nothing",
+    }
+}
+
+test "events of both kinds of servers are read" {
+    let chat: Api = .Chat
+    assert kind_of(chat.event("{\"choices\":[{\"delta\":{\"content\":\"cli\"}}]}")) == "text cli"
+    assert kind_of(chat.event("{\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"length\"}]}")) == "cut x"
+    assert kind_of(chat.event("{\"choices\":[],\"usage\":{\"prompt_tokens\":3}}")) == "nothing"
+    assert kind_of(chat.event("{\"error\":{\"message\":\"no\"}}")) == "failed no"
+    assert kind_of(chat.event(" [DONE] ")) == "end"
+    assert kind_of(chat.event("oops")) == "failed the server sent a reply that is not valid JSON"
+    let responses: Api = .Responses
+    assert kind_of(responses.event("{\"type\":\"response.output_text.delta\",\"delta\":\"cli\"}")) == "text cli"
+    assert kind_of(responses.event("{\"type\":\"response.completed\"}")) == "end"
+    assert kind_of(responses.event("{\"type\":\"response.incomplete\"}")) == "cut "
+    assert kind_of(responses.event("{\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"no\"}}}")) == "failed no"
+}
+
+fn refusal(spec: str, url: str) -> str needs { std.sys.Env } {
+    try {
+        let _ = Endpoint.read(spec, url)?
+        "accepted"
+    } catch { BadModel { why } => why }
+}
+
+test "screenshots and keys only leave this computer encrypted" {
+    provide { std.sys.Host } {
+        assert refusal("ollama:x", "") == "accepted"
+        assert refusal("vllm:x", "http://localhost:9000/v1") == "accepted"
+        assert refusal("vllm:x", "https://example.com/v1/") == "accepted"
+        for url in ["http://example.com/v1", "http://127.0.0.1.example.com/v1", "http://localhost@example.com", "ftp://127.0.0.1", "http://192.168.1.5:11434/v1"] {
+            assert refusal("vllm:x", url) != "accepted"
+        }
+        for spec in ["", "gpt", "nobody:x", "ollama:"] { assert refusal(spec, "") != "accepted" }
+    }
+}
+
+test "a server's message never shows the key" {
+    let e = Endpoint { vendor: "vllm", model: "x", base_url: "http://127.0.0.1", api: .Chat, key: .Some("abc123secret") }
+    assert e.safe_message("bad key abc123secret\nor sk-proj-9 here") == "bad key [redacted] or [redacted] here"
+}
+
+test "the size of a picture comes from its bytes" {
+    let png: Vec<u8> = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 5, 0xA0, 0, 0, 3, 0x84]
+    let p = Image.read(move png)?
+    assert p.width == 1440 && p.height == 900 && p.kind == "image/png"
+    let jpeg: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 11, 8, 3, 0x84, 5, 0xA0, 1, 0]
+    let j = Image.read(move jpeg)?
+    assert j.width == 1440 && j.height == 900
+    let text: Vec<u8> = [0x68, 0x69]
+    assert try { Image.read(move text)?; false } catch { NotAnImage {} => true }
+}

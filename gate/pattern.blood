@@ -1,0 +1,403 @@
+/// Python's `re` patterns, matched the way Python matches them.
+///
+/// Python and Blood's engine disagree on which characters `\w`, `\s` and `\b` cover and on what
+/// "ignore case" folds. So both sides are first written in one small alphabet of 128 symbols:
+/// ASCII stands for itself, and every other character becomes the symbol of its kind (a letter, a
+/// space, a dash, an invisible mark ...). The patterns only ever ask about these kinds, so a
+/// pattern and a text in this alphabet match exactly when they do in Python. One character is one
+/// byte, so a position in the match is a position in the text.
+///
+/// Anything the translation does not know is refused when the pattern is compiled, never guessed.
+/// A search that runs out of its budget fails, and the gate then denies.
+namespace deskmarshal.gate
+
+const OTHER: u32 = 0x01
+const LETTER: u32 = 0x02
+const DIGIT: u32 = 0x04
+const BLANK: u32 = 0x05
+const BREAK: u32 = 0x06
+const MARK: u32 = 0x07
+const MARK_LETTER: u32 = 0x08
+const DASH: u32 = 0x0E
+const LONG_S: u32 = 0x0F
+const KELVIN: u32 = 0x10
+const TURKISH_I: u32 = 0x11
+const IOTA: u32 = 0x12
+
+/// Marks that show nothing and can hide inside a word: Python's `_INVISIBLE_MARKS`.
+const INVISIBLE_MARKS: [u32; 34] = [
+    0xAD, 0xAD, 0x300, 0x36F, 0x61C, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5,
+    0x180B, 0x180F, 0x1AB0, 0x1AFF, 0x1DC0, 0x1DFF, 0x200B, 0x200F, 0x202A, 0x202E,
+    0x2060, 0x206F, 0x20D0, 0x20FF, 0x3164, 0x3164, 0xFE00, 0xFE0F, 0xFE20, 0xFE2F,
+    0xFEFF, 0xFEFF, 0xFFA0, 0xFFA0,
+]
+
+/// A pattern the translation does not know, or the engine refuses.
+pub struct BadPattern {
+    pub why: str,
+}
+
+/// A search that ran out of its budget.
+@derive(Copy)
+pub struct TooHard {}
+
+@derive(Copy)
+pub struct Flags {
+    pub ignore_case: bool = false,
+    pub multiline: bool = false,
+    pub verbose: bool = false,
+}
+
+pub struct Pattern {
+    priv engine: regex.PcreMatcher,
+}
+
+/// Whether `c` types as Return: it starts a new command.
+pub fn is_line_break(c: u32) -> bool {
+    c == 3 || (c >= 10 && c <= 13) || (c >= 0x1C && c <= 0x1E) || c == 0x85 || c == 0x2028 || c == 0x2029
+}
+
+pub fn is_invisible_mark(c: u32) -> bool {
+    c >= 0xAD && deskmarshal.py.in_ranges(INVISIBLE_MARKS, c)
+}
+
+/// The symbol a character is matched as.
+pub fn symbol(c: u32) -> u32 {
+    if c < 128 {
+        let own = (c >= 32 && c != 127) || deskmarshal.py.is_space(c) || c == 3
+        return if own { c } else { OTHER }
+    }
+    match c {
+        0x85 | 0x2028 | 0x2029 => return BREAK,
+        0x2013 | 0x2014 | 0x2015 => return DASH,
+        0x17F => return LONG_S,
+        0x212A => return KELVIN,
+        0x130 | 0x131 => return TURKISH_I,
+        0x399 | 0x3B9 | 0x1FBE => return IOTA,
+        _ => {}
+    }
+    if is_invisible_mark(c) { return if deskmarshal.py.is_word(c) { MARK_LETTER } else { MARK } }
+    if deskmarshal.py.is_space(c) { return BLANK }
+    if deskmarshal.py.is_digit(c) { return DIGIT }
+    if deskmarshal.py.is_word(c) { LETTER } else { OTHER }
+}
+
+/// A set of symbols.
+struct Set {
+    has: Vec<bool>,
+}
+
+fn Set.new() -> Set {
+    let has: Vec<bool> = Vec.with_capacity(128)
+    for _ in 0..128 { has.push(false) }
+    Set { has }
+}
+
+fn Set.add(mut s: Set, from: u32, to: u32) {
+    let c = from
+    while c <= to && c < 128 {
+        s.has[c] = true
+        c += 1
+    }
+}
+
+fn Set.flip(mut s: Set) {
+    for i in 0..128 { s.has[i] = !s.has[i] }
+}
+
+/// Add what `\w`, `\s` or `\d` matches.
+fn Set.add_kind(mut s: Set, kind: u32) {
+    if kind == 'd' || kind == 'w' {
+        s.add('0', '9')
+        s.add(DIGIT, DIGIT)
+    }
+    if kind == 'w' {
+        s.add('A', 'Z')
+        s.add('a', 'z')
+        s.add('_', '_')
+        for x in [LETTER, MARK_LETTER, LONG_S, KELVIN, TURKISH_I, IOTA] { s.add(x, x) }
+    }
+    if kind == 's' {
+        s.add(9, 13)
+        s.add(28, 32)
+        s.add(BLANK, BLANK)
+        s.add(BREAK, BREAK)
+    }
+}
+
+/// Add the other forms Python takes for the letters already in the set.
+fn Set.fold(mut s: Set) {
+    // One of the invisible marks (U+0345) is a small iota to Python.
+    if s.has[MARK] { s.has[IOTA] = true }
+    for i in 0..26 {
+        let up = 65 + i
+        let low = 97 + i
+        if s.has[up] || s.has[low] {
+            s.has[up] = true
+            s.has[low] = true
+            let more: u32 = match low {
+                's' => LONG_S,
+                'k' => KELVIN,
+                'i' => TURKISH_I,
+                _ => 0,
+            }
+            if more != 0 { s.has[more] = true }
+        }
+    }
+}
+
+fn hex2(mut out: str, v: u64) {
+    let digits = "0123456789abcdef"
+    out.push_scalar(digits.byte(v / 16).to_u32())
+    out.push_scalar(digits.byte(v % 16).to_u32())
+}
+
+/// The set as a class of the engine, in plain `\xHH` ranges.
+fn Set.write(s: Set, mut out: str) {
+    out.push("[")
+    let i: u64 = 0
+    while i < 128 {
+        if !s.has[i] {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < 128 && s.has[i] { i += 1 }
+        out.push("\\x")
+        hex2(mut out, from)
+        out.push("-\\x")
+        hex2(mut out, i - 1)
+    }
+    out.push("]")
+}
+
+fn kind_set(kind: u32) -> str {
+    let s = Set.new()
+    s.add_kind(std.text.lower_char(std.text.Char(kind)))
+    if kind < 'a' { s.flip() }
+    let out: str = ""
+    s.write(mut out)
+    out
+}
+
+fn bad(why: str) -> BadPattern { BadPattern { why: why.clone() } }
+
+fn is_verbose_space(c: u32) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+/// The value of the escape after a backslash in a class, and how many characters it takes.
+fn class_escape(src: [u32], at: u64) -> (u32, u64) fails { BadPattern } {
+    let c = src[at]
+    match c {
+        'r' => return (13, 1),
+        'n' => return (10, 1),
+        't' => return (9, 1),
+        'u' => {
+            if at + 5 > src.len() { fail bad("a short \\u escape") }
+            let v: u32 = 0
+            for k in 1..5 {
+                let d = hex_value(src[at + k]) ?? 16
+                if d == 16 { fail bad("a bad \\u escape") }
+                v = v * 16 + d
+            }
+            return (v, 5)
+        }
+        _ => {}
+    }
+    if deskmarshal.py.is_ascii_alnum(c) { fail bad("an escape in a class that is not translated") }
+    (c, 1)
+}
+
+fn hex_value(c: u32) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+/// Translate the class that opens at `start`. Returns where the text after it starts.
+fn class(src: [u32], start: u64, flags: Flags, mut out: str) -> u64 fails { BadPattern } {
+    let set = Set.new()
+    let i = start + 1
+    let negated = i < src.len() && src[i] == '^'
+    if negated { i += 1 }
+    let first = true
+    loop {
+        if i >= src.len() { fail bad("a class without its end") }
+        let c = src[i]
+        if c == ']' && !first { break }
+        first = false
+        let from = c
+        if c == '\\' {
+            if i + 1 >= src.len() { fail bad("a class ends in a backslash") }
+            let kind = src[i + 1]
+            if kind == 'w' || kind == 's' || kind == 'd' {
+                set.add_kind(kind)
+                i += 2
+                continue
+            }
+            let (v, used) = class_escape(src, i + 1)?
+            from = v
+            i += 1 + used
+        } else {
+            i += 1
+        }
+        let to = from
+        if i + 1 < src.len() && src[i] == '-' && src[i + 1] != ']' {
+            if src[i + 1] == '\\' {
+                let (v, used) = class_escape(src, i + 2)?
+                to = v
+                i += 2 + used
+            } else {
+                to = src[i + 1]
+                i += 2
+            }
+            if to < from { fail bad("a class range that runs backwards") }
+        }
+        if to < 128 {
+            set.add(from, to)
+        } else if is_invisible_mark(from) && is_invisible_mark(to) {
+            set.add(MARK, MARK_LETTER)
+        } else if from == to && (symbol(from) == DASH || symbol(from) == BREAK) {
+            set.add(symbol(from), symbol(from))
+        } else {
+            fail bad("a character in a class that is not translated")
+        }
+    }
+    if flags.ignore_case { set.fold() }
+    if negated { set.flip() }
+    set.write(mut out)
+    i + 1
+}
+
+/// Read a group's opening `(`. Python's groups here are `(`, `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`
+/// and `(?>`.
+fn group(src: [u32], start: u64, mut out: str) -> u64 fails { BadPattern } {
+    if start + 2 >= src.len() || src[start + 1] != '?' {
+        out.push("(?:")
+        return start + 1
+    }
+    let c = src[start + 2]
+    if c == ':' || c == '=' || c == '!' || c == '>' {
+        out.push("(?")
+        out.push_scalar(c)
+        return start + 3
+    }
+    if c == '<' && start + 3 < src.len() && (src[start + 3] == '=' || src[start + 3] == '!') {
+        out.push("(?<")
+        out.push_scalar(src[start + 3])
+        return start + 4
+    }
+    fail bad("a group that is not translated")
+}
+
+fn is_operator(c: u32) -> bool {
+    c == '|' || c == ')' || c == '*' || c == '+' || c == '?' || c == '{' || c == '}' || c == ',' || c == '^'
+}
+
+/// One character that stands for itself.
+fn literal(c: u32, flags: Flags, mut out: str) fails { BadPattern } {
+    if c >= 128 || symbol(c) == OTHER { fail bad("a character that is not translated") }
+    if flags.ignore_case && deskmarshal.py.is_ascii_name(c) && c != '_' {
+        let s = Set.new()
+        s.add(c, c)
+        s.fold()
+        s.write(mut out)
+        return
+    }
+    out.push("\\x")
+    hex2(mut out, c.to_u64())
+}
+
+/// The pattern for the engine.
+fn translate(pattern: str, flags: Flags) -> str fails { BadPattern } {
+    let src = deskmarshal.py.chars(pattern)
+    let out: str = ""
+    let word = kind_set('w')
+    let i: u64 = 0
+    // Inside `{m,n}` a digit is part of the count.
+    let counting = false
+    while i < src.len() {
+        let c = src[i]
+        if flags.verbose && is_verbose_space(c) {
+            i += 1
+        } else if flags.verbose && c == '#' {
+            fail bad("a comment")
+        } else if c == '\\' {
+            if i + 1 >= src.len() { fail bad("the pattern ends in a backslash") }
+            let n = src[i + 1]
+            i += 2
+            match n {
+                'w' | 's' | 'd' | 'W' | 'S' | 'D' => out.push(kind_set(n)),
+                'b' => out.push("(?:(?<=$word)(?!$word)|(?<!$word)(?=$word))"),
+                'A' => out.push("\\A"),
+                'Z' => out.push("\\z"),
+                'r' => literal(13, flags, mut out)?,
+                'n' => literal(10, flags, mut out)?,
+                't' => literal(9, flags, mut out)?,
+                _ => {
+                    if deskmarshal.py.is_ascii_alnum(n) { fail bad("an escape that is not translated") }
+                    literal(n, flags, mut out)?
+                }
+            }
+        } else if c == '[' {
+            i = class(src, i, flags, mut out)?
+        } else if c == '(' {
+            i = group(src, i, mut out)?
+        } else if c == '$' {
+            out.push(if flags.multiline { "(?=\\n|\\z)" } else { "(?=\\n?\\z)" })
+            i += 1
+        } else if c == '^' {
+            out.push(if flags.multiline { "(?:\\A|(?<=\\n))" } else { "\\A" })
+            i += 1
+        } else if c == '.' {
+            fail bad("a bare dot")
+        } else {
+            if c == '{' {
+                if i + 1 >= src.len() || !deskmarshal.py.is_ascii_digit(src[i + 1]) { fail bad("a bare brace") }
+                counting = true
+            }
+            if c == '}' { counting = false }
+            if is_operator(c) && (c != ',' || counting) || counting {
+                out.push_scalar(c)
+            } else {
+                literal(c, flags, mut out)?
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+/// Compile a Python pattern.
+pub fn Pattern.new(pattern: str, flags: Flags) -> Pattern fails { BadPattern } {
+    let source = translate(pattern, flags)?
+    let engine = regex.compile_pcre_with(source, regex.PcreOptions { need_captures: false }) catch {
+        regex.Refused { why, .. } => fail BadPattern { why: why.clone() },
+    }
+    Pattern { engine: move engine }
+}
+
+fn symbols(cs: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(cs.len())
+    for c in cs { out.push(symbol(c).to_u8()) }
+    out
+}
+
+/// `bool(pattern.search(text))`.
+pub fn Pattern.matches(p: Pattern, cs: [u32]) -> bool fails { TooHard } {
+    p.engine.try_is_match(symbols(cs)) catch { regex.MatchLimitExceeded {} => fail TooHard {} }
+}
+
+/// Where every match starts and ends, as `pattern.finditer(text)` finds them.
+pub fn Pattern.find_all(p: Pattern, cs: [u32]) -> Vec<(u64, u64)> fails { TooHard } {
+    let hay = symbols(cs)
+    let out: Vec<(u64, u64)> = []
+    let at: u64 = 0
+    while at <= hay.len() {
+        let hit = p.engine.try_find_at(hay, at) catch { regex.MatchLimitExceeded {} => fail TooHard {} }
+        let .Some(m) = hit else { break }
+        out.push((m.lo, m.hi))
+        at = if m.hi > m.lo { m.hi } else { m.hi + 1 }
+    }
+    out
+}

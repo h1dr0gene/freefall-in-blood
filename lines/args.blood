@@ -1,0 +1,139 @@
+/// What a command carries: its arguments by name, in the order the parser set them.
+namespace deskmarshal.lines
+
+@derive(Copy, Eq, Show)
+pub struct Point {
+    pub x: i64
+    pub y: i64
+}
+
+pub enum Arg {
+    Int(i64)
+    Text(str)
+    Flag(bool)
+    Texts(Vec<str>)
+    Points(Vec<Point>)
+    /// An element of the client's table, passed through as it came.
+    Json(std.json.Value)
+}
+
+pub struct ArgEntry {
+    pub key: str
+    pub value: Arg
+}
+
+pub struct Args {
+    pub items: Vec<ArgEntry>
+}
+
+pub fn Args.new() -> Args { Args { items: [] } }
+
+/// Set `key`, replacing an earlier value.
+pub fn Args.set(mut a: Args, key: str, move value: Arg) {
+    for i in 0..a.items.len() {
+        if a.items[i].key == key {
+            a.items[i].value = move value
+            return
+        }
+    }
+    a.items.push(ArgEntry { key: key.clone(), value: move value })
+}
+
+pub fn Args.set_int(mut a: Args, key: str, value: i64) { a.set(key, .Int(value)) }
+
+pub fn Args.set_text(mut a: Args, key: str, value: str) { a.set(key, .Text(value.clone())) }
+
+pub fn Args.has(a: Args, key: str) -> bool {
+    for e in a.items {
+        if e.key == key { return true }
+    }
+    false
+}
+
+/// The integer under `key`, or 0.
+pub fn Args.int(a: Args, key: str) -> i64 {
+    for e in a.items {
+        if e.key == key {
+            return match e.value {
+                .Int(n) => n,
+                _ => 0,
+            }
+        }
+    }
+    0
+}
+
+/// The text under `key`, or "".
+pub fn Args.text(a: Args, key: str) -> str {
+    for e in a.items {
+        if e.key == key {
+            return match e.value {
+                .Text(t) => t.clone(),
+                _ => "",
+            }
+        }
+    }
+    ""
+}
+
+pub fn Args.flag(a: Args, key: str) -> bool {
+    for e in a.items {
+        if e.key == key { return e.value is .Flag(true) }
+    }
+    false
+}
+
+/// The texts under `key`, or none.
+pub fn Args.texts(a: Args, key: str) -> Vec<str> {
+    for e in a.items {
+        if e.key == key {
+            return match e.value {
+                .Texts(t) => t.clone(),
+                _ => [],
+            }
+        }
+    }
+    []
+}
+
+/// The points under `key`, or none.
+pub fn Args.points(a: Args, key: str) -> Vec<Point> {
+    for e in a.items {
+        if e.key == key {
+            return match e.value {
+                .Points(p) => p.clone(),
+                _ => [],
+            }
+        }
+    }
+    []
+}
+
+pub fn Arg.to_json(a: Arg) -> std.json.Value {
+    match a {
+        .Int(n) => std.json.Value.from_i64(n),
+        .Text(t) => .Str { value: t.clone() },
+        .Flag(b) => .Bool { value: b },
+        .Json(v) => v.clone(),
+        .Texts(ts) => {
+            let items: Vec<std.json.Value> = []
+            for t in ts { items.push(.Str { value: t.clone() }) }
+            list(move items)
+        }
+        .Points(ps) => {
+            let items: Vec<std.json.Value> = []
+            for p in ps {
+                items.push(list([std.json.Value.from_i64(p.x), std.json.Value.from_i64(p.y)]))
+            }
+            list(move items)
+        }
+    }
+}
+
+fn list(move items: Vec<std.json.Value>) -> std.json.Value { .List { items: move items.items } }
+
+pub fn Args.to_json(a: Args) -> std.json.Value {
+    let out = std.json.object()
+    for e in a.items { out.push(e.key, e.value.to_json()) }
+    std.json.ObjectBuilder.finish(move out)
+}

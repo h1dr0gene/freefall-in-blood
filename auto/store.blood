@@ -1,0 +1,240 @@
+/// The user's automations: one folder each in `~/.deskmarshal/automations`, with an
+/// `automation.json`, and a `SKILL.md` for an agent or a `main.blood` to run.
+namespace deskmarshal.auto
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// A skill that a model follows, looking at the screen.
+    Agent,
+    /// A Blood program that gives the same lines each time.
+    Code,
+}
+
+pub fn Kind.name(k: Kind) -> str { if k == .Agent { "agent" } else { "code" } }
+
+pub fn Kind.parse(name: str) -> Option<Kind> {
+    match name {
+        "agent" => .Some(.Agent),
+        "code" => .Some(.Code),
+        _ => .None,
+    }
+}
+
+/// The file that holds the automation itself.
+pub fn Kind.file(k: Kind) -> str { if k == .Agent { "SKILL.md" } else { "main.blood" } }
+
+pub struct Automation {
+    pub slug: str,
+    pub name: str,
+    pub kind: Kind,
+    pub task: str,
+    /// The provider of the session it comes from.
+    pub provider: str,
+    pub folder: str,
+}
+
+pub struct NoAutomation { pub why: str }
+
+pub fn root() -> str needs { std.sys.Env } fails { NoAutomation } {
+    let home = std.sys.home_dir() ?? ""
+    if home.is_empty() { fail NoAutomation { why: "there is no home folder" } }
+    "$home/.deskmarshal/automations"
+}
+
+/// A folder name from a name that a person typed.
+pub fn slug_of(name: str) -> str {
+    let out: str = ""
+    for c in deskmarshal.py.chars(deskmarshal.py.lower(name)) {
+        let plain = match c {
+            0xE0 | 0xE1 | 0xE2 | 0xE4 => 'a',
+            0xE8 | 0xE9 | 0xEA | 0xEB => 'e',
+            0xEE | 0xEF => 'i',
+            0xF4 | 0xF6 => 'o',
+            0xF9 | 0xFB | 0xFC => 'u',
+            0xE7 => 'c',
+            _ => c,
+        }
+        if deskmarshal.py.is_ascii_alnum(plain) {
+            out.push(deskmarshal.py.text([plain]))
+        } else if !out.is_empty() && !std.text.ends_with(out, "-") {
+            out.push("-")
+        }
+    }
+    out = deskmarshal.py.prefix(out, 48)
+    while std.text.ends_with(out, "-") { out = out[0..out.len() - 1].clone() }
+    if out.is_empty() { "automation" } else { out }
+}
+
+/// Whether this can be the name of an automation's folder, so that no other file is ever read.
+fn is_slug(s: str) -> bool {
+    if s.is_empty() || s.len() > 60 { return false }
+    for c in deskmarshal.py.chars(s) {
+        if !deskmarshal.py.is_ascii_alnum(c) && c != '-' { return false }
+    }
+    true
+}
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { NoAutomation } {
+    if std.sys.Fs.exists(path) catch { _ => false } { return }
+    std.sys.Fs.create_dir_mode(path, 448) catch { _ => fail NoAutomation { why: "cannot create the folder $path" } }
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { NoAutomation } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { _ => fail NoAutomation { why: "cannot write $path" } }
+}
+
+/// A folder name that is free.
+pub fn free_slug(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let base = slug_of(name)
+    let folder = root()?
+    let slug = base.clone()
+    let n: u64 = 2
+    while std.sys.Fs.exists("$folder/$slug") catch { _ => false } {
+        slug = "$base-$n"
+        n += 1
+    }
+    slug
+}
+
+/// Store an automation. `body` is the skill or the program.
+pub fn save(slug: str, name: str, kind: Kind, r: Recording, provider: str, body: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let top = root()?
+    let home = top[0..top.len() - 12].clone()
+    let folder = "$top/$slug"
+    make_folder(home)?
+    make_folder(top)?
+    make_folder(folder)?
+    let o = std.json.object()
+    o.push("name", .Str { value: one_line(name) })
+    o.push("kind", .Str { value: kind.name() })
+    o.push("task", .Str { value: r.task.clone() })
+    o.push("provider", .Str { value: provider.clone() })
+    write("$folder/${kind.file()}", body)?
+    write("$folder/automation.json", std.json.ObjectBuilder.finish(move o).encode())?
+    Automation { slug: slug.clone(), name: one_line(name), kind, task: r.task.clone(), provider: provider.clone(), folder }
+}
+
+fn text_of(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { return x.to_owned().as_str() ?? "" }
+    ""
+}
+
+/// The automation in the folder `slug`.
+pub fn load(slug: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${deskmarshal.py.repr(slug)}" } }
+    let folder = "${root()?}/$slug"
+    let text = std.sys.Fs.read_text("$folder/automation.json") catch { _ => fail NoAutomation { why: "there is no automation called \"$slug\"" } }
+    let v = std.json.decode<std.json.Value>(text) catch { _ => .Null }
+    let .Some(kind) = Kind.parse(text_of(v, "kind")) else { fail NoAutomation { why: "$folder/automation.json is damaged" } }
+    Automation { slug: slug.clone(), name: text_of(v, "name"), kind, task: text_of(v, "task"), provider: text_of(v, "provider"), folder }
+}
+
+/// The skill or the program itself.
+pub fn Automation.body(a: Automation) -> str needs { std.sys.Fs } fails { NoAutomation } {
+    std.sys.Fs.read_text("${a.folder}/${a.kind.file()}") catch { _ => fail NoAutomation { why: "cannot read ${a.folder}/${a.kind.file()}" } }
+}
+
+/// Every automation, by folder name. A damaged one is left out.
+pub fn all() -> Vec<Automation> needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let out: Vec<Automation> = []
+    for e in std.sys.Fs.list(root()?) catch { _ => [] } {
+        if !is_slug(e.name) { continue }
+        try { out.push(load(e.name)?) } catch { NoAutomation { .. } => {} }
+    }
+    out
+}
+
+pub fn Automation.to_json(a: Automation) -> std.json.Value {
+    let o = std.json.object()
+    o.push("slug", .Str { value: a.slug.clone() })
+    o.push("name", .Str { value: a.name.clone() })
+    o.push("kind", .Str { value: a.kind.name() })
+    o.push("task", .Str { value: a.task.clone() })
+    o.push("provider", .Str { value: a.provider.clone() })
+    o.push("folder", .Str { value: a.folder.clone() })
+    o.push("file", .Str { value: a.kind.file() })
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// Where Blood's installer puts the compiler.
+fn find_blood() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.home_dir() ?? ""
+    for path in ["$home/.blood/bin/blood", "/opt/homebrew/bin/blood", "/usr/local/bin/blood"] {
+        if std.sys.Fs.exists(path) catch { _ => false } { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// What a script may do on a Mac: print. No file can be written, nothing of the user read, no network,
+/// and no other program started. The last rule that matches wins.
+const MAC_RULES: str = r#"(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(deny file-read* (subpath (param "HOME")))
+(allow file-read* (literal (param "SCRIPT")))
+(allow file-read-metadata)
+(deny process-fork)
+(deny process-exec*)
+(allow process-exec (literal (param "SCRIPT")))
+(deny appleevent-send)
+(deny signal)
+"#
+
+/// The command that runs the compiled script `program` shut away from the rest of the computer. The
+/// script says itself what it needs, and anyone can edit it, so its own words are not enough.
+fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let words: Vec<str> = []
+    let tool: str = ""
+    if std.os.target() == .MacOs {
+        tool = "/usr/bin/sandbox-exec"
+        let home = std.sys.home_dir() ?? "/Users"
+        home = std.sys.Fs.resolve(home) catch { _ => home.clone() }
+        for w in ["-D", "HOME=$home", "-D", "SCRIPT=$program", "-p", MAC_RULES, program.clone()] { words.push(w.clone()) }
+    } else {
+        tool = "/usr/bin/bwrap"
+        for w in ["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+            "--proc", "/proc", "--dev", "/dev", "--ro-bind", program.clone(), "/script", "/script"] { words.push(w.clone()) }
+    }
+    if !(std.sys.Fs.exists(tool) catch { _ => false }) {
+        fail NoAutomation { why: "this automation is a program, and it only runs shut away from your files: $tool is missing (on Linux, install bubblewrap)" }
+    }
+    let cmd = std.sys.command(tool)
+    for w in words { std.sys.arg(mut cmd, w) }
+    cmd
+}
+
+/// The lines that a script prints. One that the user rewrote is compiled and run, without Deskmarshal's
+/// environment, which may hold a key.
+pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
+    if printed_by(a.body()?) is .Some(lines) { return read_output(lines)? }
+    let .Some(blood) = find_blood() else {
+        fail NoAutomation { why: "the code of this automation was changed, so it must be compiled, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
+    }
+    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Deskmarshal cannot shut such a program away on Windows yet: only its steps can be edited" } }
+    // The compiler wants a package.
+    let folder = "${a.folder}/build"
+    make_folder(folder)?
+    folder = std.sys.Fs.resolve(folder) catch { _ => fail NoAutomation { why: "cannot read ${a.folder}" } }
+    write("$folder/package.blood", "Package {\n    name: \"script\"\n    version: \"0.0.0\"\n    entry: \"script.main\"\n}\n")?
+    write("$folder/main.blood", "namespace script\n\n${a.body()?}")?
+    let program = "$folder/program"
+    let build = std.sys.command(blood)
+    for w in ["build", "--release", "-o", program.clone()] { std.sys.arg(mut build, w) }
+    std.sys.in_dir(mut build, folder)
+    std.sys.timeout(mut build, 60_000_000_000)
+    build.env = .Some(["HOME=${std.sys.home_dir() ?? ""}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
+    let _ = std.sys.Process.run(build) catch {
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
+        _ => fail NotPlayable { why: "the script did not compile, or took more than a minute" },
+    }
+    let cmd = shut_away(program)?
+    std.sys.in_dir(mut cmd, "/")
+    std.sys.timeout(mut cmd, 60_000_000_000)
+    cmd.env = .Some(["PATH=/usr/bin:/bin"])
+    let done = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
+        _ => fail NotPlayable { why: "the script did not run, or took more than a minute" },
+    }
+    read_output(done.stdout)?
+}
