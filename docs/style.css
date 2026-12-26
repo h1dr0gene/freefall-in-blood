@@ -1,4 +1,4 @@
-:root{color-scheme:light;--ink:#0d0d0d;--soft:#5f5f63;--line:#e6e6e8;--tint:#f4f4f5;--red:#d9121d}
+:root{color-scheme:light;--ink:#000;--soft:#5f5f63;--line:#e6e6e8;--tint:#f4f4f5;--red:#c8102e}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:84px;scroll-behavior:smooth}
 body{margin:0;background:#fff;color:var(--ink);font:17px/1.55 Helvetica,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
