@@ -1,7 +1,7 @@
 /// Where a model is and how to reach it: `openai:NAME`, `anthropic:NAME`, `gemini:NAME`,
 /// `openrouter:NAME`, `deepseek:NAME`, `vercel:NAME`, `ollama:NAME`, `lmstudio:NAME`, `vllm:NAME` or
 /// `openai-compatible:NAME`. With nothing after the colon, some choose a model themselves.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// The ways servers take a request.
 @derive(Copy, Eq)
@@ -98,7 +98,7 @@ pub fn Endpoint.read(spec: str, base_url: str) -> Endpoint needs { std.sys.Env }
             fail BadModel { why: "http:// is not encrypted, so it only works with a model on this computer; use https://" }
         }
         // An app gives the key of the chosen model in one variable, whatever the vendor.
-        let key = std.sys.Env.var("DESKMARSHAL_KEY")
+        let key = std.sys.Env.var("ACTWELL_KEY")
         if key is .None { key = std.sys.Env.var(v.key) }
         if key is .Some(k) { if k.is_empty() { key = .None } }
         if v.needs_key && key is .None { fail BadModel { why: "there is no key for $name: choose your AI again in Settings, or set ${v.key}" } }

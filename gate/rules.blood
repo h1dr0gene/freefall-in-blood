@@ -1,6 +1,6 @@
 /// The gate: what a command may do. Some lines are refused, some always ask first, and the others
 /// may need a risk check. A line that is refused never runs, whatever the settings.
-namespace deskmarshal.gate
+namespace actwell.gate
 
 /// The computer the commands run on.
 @derive(Copy, Eq)
@@ -54,7 +54,7 @@ pub struct Line {
     pub modifier: bool = false,
 }
 
-pub fn Line.of(c: deskmarshal.lines.Command) -> Line {
+pub fn Line.of(c: actwell.lines.Command) -> Line {
     Line {
         verb: c.verb.clone(),
         text: c.args.text("text"),
@@ -149,14 +149,14 @@ fn typed_key(c: u32) -> str {
     if c == 9 { return "tab" }
     let s: str = ""
     s.push_scalar(c)
-    deskmarshal.py.lower(s)
+    actwell.py.lower(s)
 }
 
 /// The name the gate gives to a key that a client says is held.
 pub fn reported_name(name: str, windows_keys: bool) -> str {
-    let k = deskmarshal.py.lower(deskmarshal.py.strip(name))
+    let k = actwell.py.lower(actwell.py.strip(name))
     if std.text.starts_with(k, "mouse") { return "mouse" }
-    if deskmarshal.lines.normalize_key(k, windows_keys) is .Some(known) { return unside(known) }
+    if actwell.lines.normalize_key(k, windows_keys) is .Some(known) { return unside(known) }
     unside(k)
 }
 
@@ -260,7 +260,7 @@ fn Gate.typed_chords(g: Gate, line: Line, held: [str]) -> Vec<Vec<str>> {
 
 /// The rules on a text about to be typed.
 pub fn Gate.check_text(g: Gate, text: str) -> Option<Verdict> {
-    let cs = deskmarshal.py.chars(text)
+    let cs = actwell.py.chars(text)
     let p = g.patterns
     let joined = join_continuations(cs)
     let windows = g.platform == .Windows

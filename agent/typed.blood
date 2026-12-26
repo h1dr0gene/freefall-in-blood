@@ -1,0 +1,133 @@
+/// What the model has typed so far. The gate judges one line at a time, as the original does, but a
+/// command may be typed in pieces: `type "rm -r"`, then `type "f ~/x"`. The session also judges the
+/// pieces together, and asks before a Return when it cannot know what is in the field.
+namespace actwell.agent
+
+const PIECES_REASON: str = "with what was typed just before"
+const RETURN_AFTER_PIECES_REASON: str = "presses Return on a text written in several steps"
+
+/// The text that is kept, in bytes. A longer command is not one that a person would type.
+const KEPT_TEXT: u64 = 2000
+
+pub struct Typed {
+    /// What was typed, Returns included: a shell reads on after a backslash.
+    text: str = "",
+    /// Lines that typed something since the last Return.
+    pieces: u64 = 0,
+    /// Whether something was erased, pasted or typed elsewhere in the field since then.
+    edited: bool = false,
+}
+
+/// The combinations that end a line in a terminal, besides Return.
+fn is_return(keys: [str]) -> bool {
+    let control = false
+    let letter = false
+    for k in keys {
+        if k == "return" || k == "enter" { return true }
+        if k == "control" || k == "rightcontrol" { control = true }
+        if k == "j" || k == "m" || k == "o" { letter = true }
+    }
+    control && letter
+}
+
+/// The keys that a line puts down, with those already held.
+fn keys_of(g: actwell.gate.Gate, line: actwell.gate.Line) -> Vec<str> {
+    let out: Vec<str> = []
+    if line.verb == "press" {
+        for k in line.keys { out.push(k.clone()) }
+    } else if line.verb == "hold" {
+        if line.key is .Some(k) { if k != "mouse" { out.push(k.clone()) } }
+    }
+    if out.len() > 0 { for k in g.held { if k != "mouse" { out.push(k.clone()) } } }
+    out
+}
+
+/// The character that a key types, or nothing.
+fn typed_by(keys: [str]) -> str {
+    let out: str = ""
+    for k in keys {
+        match k {
+            "shift" | "rightshift" => {}
+            "space" => out.push(" "),
+            _ => {
+                if actwell.py.chars(k).len() != 1 { return "" }
+                out.push(k)
+            }
+        }
+    }
+    out
+}
+
+fn is_modifier(key: str) -> bool {
+    for m in ["cmd", "control", "option", "shift", "fn"] { if std.text.ends_with(key, m) { return true } }
+    false
+}
+
+fn weight(v: Option<actwell.gate.Verdict>) -> u64 {
+    match v {
+        .None => 0,
+        .Some(x) => match x.action {
+            .Allow => 0,
+            .Confirm => 1,
+            .Deny => 2,
+        },
+    }
+}
+
+/// What this line would add to the text.
+fn added(g: actwell.gate.Gate, line: actwell.gate.Line) -> str {
+    if line.verb == "type" || line.verb == "el_type" { return line.text.clone() }
+    typed_by(keys_of(g, line))
+}
+
+/// The rules on this line with what came before it, for a line that the gate lets through.
+fn Typed.check(t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) -> Option<actwell.gate.Verdict> {
+    let more = added(g, line)
+    if !more.is_empty() && !t.text.is_empty() {
+        // Only what the new piece changes: what was agreed to before is not asked again.
+        let now = g.check_text("${t.text}$more")
+        if weight(now) > weight(g.check_text(t.text)) {
+            if now is .Some(v) { return .Some(actwell.gate.Verdict { action: v.action, reason: "$PIECES_REASON: ${v.reason}" }) }
+        }
+    }
+    let keys = keys_of(g, line)
+    if is_return(keys) && (t.pieces > 1 || t.edited) {
+        return .Some(actwell.gate.Verdict { action: .Confirm, reason: RETURN_AFTER_PIECES_REASON.clone() })
+    }
+    // On Linux a model may mean the Delete key, which skips the trash with Shift.
+    if g.platform == .Linux {
+        let shift = false
+        let delete = false
+        for k in keys {
+            if std.text.ends_with(k, "shift") { shift = true }
+            if k == "delete" { delete = true }
+        }
+        if shift && delete { return .Some(actwell.gate.Verdict { action: .Confirm, reason: "deletes: shift+delete" }) }
+    }
+    .None
+}
+
+/// Remember a line that ran, before the gate notes what it holds.
+fn Typed.note(mut t: Typed, g: actwell.gate.Gate, line: actwell.gate.Line) {
+    let more = added(g, line)
+    let keys = keys_of(g, line)
+    if is_return(keys) {
+        t.text.push("\n")
+        t.pieces = 0
+        t.edited = false
+    } else if !more.is_empty() {
+        t.text.push(more)
+        t.pieces += 1
+    } else if line.verb == "drag" {
+        t.edited = true
+    } else {
+        for k in keys { if !is_modifier(k) { t.edited = true } }
+    }
+    if t.text.len() > KEPT_TEXT {
+        let cs = actwell.py.chars(t.text)
+        let from = cs.len() / 2
+        let left: str = ""
+        for i in from..cs.len() { left.push_scalar(cs[i]) }
+        t.text = left
+    }
+}

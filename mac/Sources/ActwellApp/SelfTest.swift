@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// `Deskmarshal --self-test FOLDER` checks the real thing on this Mac, in a window of its own: typing,
+/// `Actwell --self-test FOLDER` checks the real thing on this Mac, in a window of its own: typing,
 /// keys, clicks, screenshots, and a whole session with the pretend model (tools/fake_model.py, at
-/// DESKMARSHAL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and exits with 1 when
+/// ACTWELL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and exits with 1 when
 /// something failed. A check that macOS does not allow here is written as "not allowed".
 enum SelfTest {
     static var folder: URL? {
@@ -63,7 +63,7 @@ enum SelfTest {
         let scale = max(1, max(bounds.width, bounds.height) / Screen.longestSide)
         let click = CGPoint(x: 100.5 * scale, y: 200.5 * scale)
         let window = NSWindow(contentRect: NSRect(x: 20, y: bounds.height - click.y - 200, width: 520, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "Deskmarshal self-test"
+        window.title = "Actwell self-test"
         window.level = .floating
         let text = NSTextView(frame: NSRect(x: 0, y: 60, width: 520, height: 240))
         text.font = .systemFont(ofSize: 22)
@@ -115,15 +115,15 @@ enum SelfTest {
 
         guard Screen.isAllowed else { return note("not allowed: screenshots and the whole session") }
         do {
-            let shot = try await Screen.shoot(withDeskmarshal: true)
+            let shot = try await Screen.shoot(withActwell: true)
             try shot.jpeg.write(to: folder.appendingPathComponent("screen.jpg"))
             check("a screenshot", shot.jpeg.count > 5000, "\(shot.jpeg.count) bytes")
         } catch { check("a screenshot", false, "\(error)") }
 
-        guard canPost, let model = ProcessInfo.processInfo.environment["DESKMARSHAL_TEST_MODEL"] else { return }
+        guard canPost, let model = ProcessInfo.processInfo.environment["ACTWELL_TEST_MODEL"] else { return }
         window.makeKeyAndOrderFront(nil)
         await pause(300)
-        runner.showsDeskmarshal = true
+        runner.showsActwell = true
         runner.start(session ?? Runner.Task(text: "say hello", provider: "vllm:friendly", baseURL: model))
         var asked: [String] = []
         for _ in 0..<300 {
@@ -138,7 +138,7 @@ enum SelfTest {
         check("a session with the pretend model ends well", end.how == "done", "\(end.how ?? "") \(end.text ?? "")")
         check("the first click was asked", asked.first?.hasPrefix("click 100 200") == true, asked.joined(separator: ", "))
         check("what the model typed is in the window", text.string == "bonjour", text.string)
-        try? (try? await Screen.shoot(withDeskmarshal: true))?.jpeg.write(to: folder.appendingPathComponent("after-session.jpg"))
+        try? (try? await Screen.shoot(withActwell: true))?.jpeg.write(to: folder.appendingPathComponent("after-session.jpg"))
         check("the session can be automated", end.can_save == true)
         runner.save(kind: "code", name: "Self test \(UUID().uuidString.prefix(8))")
         for _ in 0..<100 {
@@ -271,16 +271,16 @@ enum SelfTest {
     // MARK: The first launch
 
     /// Settings of its own, with nothing chosen.
-    private static let store = UserDefaults(suiteName: "io.github.h1dr0gene.deskmarshal.self-test")!
-    private static let keys = Keychain(service: "io.github.h1dr0gene.deskmarshal.self-test")
+    private static let store = UserDefaults(suiteName: "io.github.h1dr0gene.actwell.self-test")!
+    private static let keys = Keychain(service: "io.github.h1dr0gene.actwell.self-test")
 
     private static func forget() {
-        store.removePersistentDomain(forName: "io.github.h1dr0gene.deskmarshal.self-test")
+        store.removePersistentDomain(forName: "io.github.h1dr0gene.actwell.self-test")
         for s in Service.all { _ = keys.write(s.id, "") }
     }
 
     /// One question, then a key that is refused, one that works, a free model and the sign-in page.
-    /// The same as in desktop/deskmarshal_app/selftest.py.
+    /// The same as in desktop/actwell_app/selftest.py.
     @MainActor
     private static func firstLaunch(_ folder: URL) async {
         forget()
@@ -293,7 +293,7 @@ enum SelfTest {
             (.busy(done: 57, all: 121), "first-download"), (.browser(URL(string: "https://auth.openai.com/")!), "first-browser"),
         ]
         for (phase, name) in phases { await picture(MainView(runner: Runner(), choice: choice, connector: Connector(choice, showing: phase)), size, name, folder) }
-        guard let model = ProcessInfo.processInfo.environment["DESKMARSHAL_TEST_MODEL"] else { return note("the rest of the first launch is not checked: DESKMARSHAL_TEST_MODEL is not set") }
+        guard let model = ProcessInfo.processInfo.environment["ACTWELL_TEST_MODEL"] else { return note("the rest of the first launch is not checked: ACTWELL_TEST_MODEL is not set") }
 
         let c = Connector(choice)
         c.openPage = { _ in }
@@ -315,7 +315,7 @@ enum SelfTest {
         await until { c.phase == .ready }
         check("a key is enough: the service and the model are found", choice.provider == "anthropic" && choice.model == "claude-haiku-5-5", "\(choice.provider) \(choice.model)")
         let again = Choice(store: store, keys: keys)
-        check("the next launch asks nothing", again.isReady && again.task(allowRoutine: false).secrets == ["DESKMARSHAL_KEY": "sk-ant-test"])
+        check("the next launch asks nothing", again.isReady && again.task(allowRoutine: false).secrets == ["ACTWELL_KEY": "sk-ant-test"])
         check("the key is not in the settings", !"\(store.dictionaryRepresentation())".contains("sk-ant-test"))
         await picture(MainView(runner: Runner(), choice: choice, tab: 0), size, "app-task", folder)
         await picture(MainView(runner: Runner(), choice: choice, tab: 2), size, "app-settings", folder)

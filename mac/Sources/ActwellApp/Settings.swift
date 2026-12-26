@@ -33,7 +33,7 @@ struct Service: Identifiable {
 
 /// Keys, in the user's keychain.
 struct Keychain {
-    var service = "io.github.h1dr0gene.deskmarshal"
+    var service = "io.github.h1dr0gene.actwell"
 
     private func query(_ name: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
@@ -100,6 +100,6 @@ final class Choice: ObservableObject {
         let key = keys.read(provider)
         return Runner.Task(
             text: text, automation: automation, provider: "\(provider):\(model.isEmpty && provider == "chatgpt" ? "default" : model)",
-            baseURL: store.string(forKey: "address.\(provider)") ?? "", secrets: key.isEmpty ? [:] : ["DESKMARSHAL_KEY": key], allowRoutine: allowRoutine)
+            baseURL: store.string(forKey: "address.\(provider)") ?? "", secrets: key.isEmpty ? [:] : ["ACTWELL_KEY": key], allowRoutine: allowRoutine)
     }
 }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Getting an AI ready, with `deskmarshal setup` (model/setup.blood).
+/// Getting an AI ready, with `actwell setup` (model/setup.blood).
 final class Connector: ObservableObject {
     enum Phase: Equatable {
         case choose, key, whose, server, noOllama, ready
@@ -40,7 +40,7 @@ final class Connector: ObservableObject {
         trouble = ""
         let b = BrainProcess()
         do {
-            try b.start(Brain.executable, arguments: ["setup", what] + (address.isEmpty ? [] : ["--base-url", address]), secrets: key.isEmpty ? [:] : ["DESKMARSHAL_KEY": key], onMessage: { [weak self, weak b] m in
+            try b.start(Brain.executable, arguments: ["setup", what] + (address.isEmpty ? [] : ["--base-url", address]), secrets: key.isEmpty ? [:] : ["ACTWELL_KEY": key], onMessage: { [weak self, weak b] m in
                 if let self, let b, self.brain === b { self.hear(m) }
             }, onEnd: { [weak self, weak b] in
                 if let self, let b, self.brain === b { self.failed("the brain ended") }
@@ -106,7 +106,7 @@ final class Connector: ObservableObject {
         }
     }
 
-    /// What went wrong, for who does not know what HTTP is. The same as desktop/deskmarshal_app/connect.py.
+    /// What went wrong, for who does not know what HTTP is. The same as desktop/actwell_app/connect.py.
     static func plainly(_ why: String) -> String {
         if ["HTTP 400", "HTTP 401", "HTTP 403"].contains(where: why.contains) {
             return t("This key was not accepted. Copy it again, whole, or make a new one.", "Cette clé n'est pas acceptée. Copie-la à nouveau, en entier, ou crée-en une autre.")
@@ -186,7 +186,7 @@ struct ConnectView: View {
     private var back: some View { Button(t("Back", "Retour")) { connector.go(.choose) } }
 
     @ViewBuilder private var choose: some View {
-        title(welcome ? t("Welcome! Which AI should Deskmarshal use?", "Bienvenue ! Quelle IA doit utiliser Deskmarshal ?") : t("Which AI should Deskmarshal use?", "Quelle IA doit utiliser Deskmarshal ?"),
+        title(welcome ? t("Welcome! Which AI should Actwell use?", "Bienvenue ! Quelle IA doit utiliser Actwell ?") : t("Which AI should Actwell use?", "Quelle IA doit utiliser Actwell ?"),
               t("It looks at pictures of your screen to know where to click.", "Elle regarde des images de ton écran pour savoir où cliquer."))
         card("person.crop.circle", t("My ChatGPT account", "Mon compte ChatGPT"),
              connector.signedIn ? t("You are signed in on this Mac already.", "Tu es déjà connecté sur ce Mac.")
@@ -205,7 +205,7 @@ struct ConnectView: View {
     }
 
     @ViewBuilder private var keyField: some View {
-        title(t("Paste your key", "Colle ta clé"), t("Deskmarshal sees by itself which service it is from.", "Deskmarshal reconnaît tout seul de quel service elle vient."))
+        title(t("Paste your key", "Colle ta clé"), t("Actwell sees by itself which service it is from.", "Actwell reconnaît tout seul de quel service elle vient."))
         SecureField(t("Key", "Clé"), text: $connector.key).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit(sendKey)
         HStack {
             Button(t("Continue", "Continuer"), action: sendKey).buttonStyle(.borderedProminent).disabled(cleanKey.isEmpty)
@@ -258,8 +258,8 @@ struct ConnectView: View {
     @ViewBuilder
     private func browser(_ url: URL) -> some View {
         title(t("Sign in, in your browser", "Connecte-toi dans ton navigateur"),
-              t("A ChatGPT page just opened. Come back here afterwards: Deskmarshal sees by itself that you are signed in. It never sees your password.",
-                "Une page ChatGPT vient de s'ouvrir. Reviens ici après : Deskmarshal voit tout seul que tu es connecté. Il ne voit jamais ton mot de passe."))
+              t("A ChatGPT page just opened. Come back here afterwards: Actwell sees by itself that you are signed in. It never sees your password.",
+                "Une page ChatGPT vient de s'ouvrir. Reviens ici après : Actwell voit tout seul que tu es connecté. Il ne voit jamais ton mot de passe."))
         ProgressView().progressViewStyle(.linear)
         HStack {
             Button(t("Open the page again", "Rouvrir la page")) { connector.openPage(url) }.buttonStyle(.borderedProminent)

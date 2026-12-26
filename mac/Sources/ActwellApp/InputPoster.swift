@@ -16,9 +16,9 @@ struct InputEvent: Decodable {
 }
 
 /// Posts events as if the user's own mouse and keyboard had made them. Adapted from Freefall (MIT,
-/// see NOTICE): app/Sources/DeskmarshalClient/EventPoster.swift. Used from one queue at a time.
+/// see NOTICE): app/Sources/ActwellClient/EventPoster.swift. Used from one queue at a time.
 final class InputPoster {
-    /// Marks the events that Deskmarshal posts, so that the app can tell them from the user's.
+    /// Marks the events that Actwell posts, so that the app can tell them from the user's.
     static let mark: Int64 = 0x46_52_45_45
 
     struct Failure: Error { let why: String }

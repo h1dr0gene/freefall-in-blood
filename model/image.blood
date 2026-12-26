@@ -1,5 +1,5 @@
 /// The screenshot a model looks at.
-namespace deskmarshal.model
+namespace actwell.model
 
 pub struct Image {
     pub width: i64,

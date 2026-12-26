@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A pretend model server, to try `deskmarshal run` without a key, a model or the internet.
+"""A pretend model server, to try `actwell run` without a key, a model or the internet.
 
     python3 tools/fake_model.py [PORT]
 

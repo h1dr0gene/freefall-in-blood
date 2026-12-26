@@ -1,5 +1,5 @@
 /// Asking a model over the network, and hearing its answer while it is still being written.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// The model did not answer. `why` is safe to show.
 pub struct NoAnswer {
@@ -61,7 +61,7 @@ fn Endpoint.stream_config(e: Endpoint) -> http.StreamConfig {
 
 /// Whether a server refused a request because of the setting that makes a model think less.
 fn refuses_thinking(body: str) -> bool {
-    let low = deskmarshal.py.lower(body)
+    let low = actwell.py.lower(body)
     for word in ["think", "reasoning", "effort", "request contains an invalid argument"] {
         if std.text.contains(low, word) { return true }
     }
@@ -165,7 +165,7 @@ fn model_names(answer: std.json.Value, vendor: str) -> Vec<str> {
         let name = member(m, if vendor == "gemini" { "name" } else { "id" }).as_str() ?? ""
         if std.text.starts_with(name, "models/") { name = name[7..].clone() }
         let fits = !name.is_empty()
-        for w in OTHER_USES { if std.text.contains(deskmarshal.py.lower(name), w) { fits = false } }
+        for w in OTHER_USES { if std.text.contains(actwell.py.lower(name), w) { fits = false } }
         // OpenRouter says what each model reads, and Gemini what it does.
         let reads = member(member(m, "architecture"), "input_modalities")
         if reads.is_array() && !std.text.contains(reads.encode(), "\"image\"") { fits = false }

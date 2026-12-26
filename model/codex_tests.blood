@@ -1,4 +1,4 @@
-namespace deskmarshal.model
+namespace actwell.model
 
 fn is_refused(listed: str) -> bool {
     let _ = disable_options(listed) catch { NoAnswer { .. } => return true }

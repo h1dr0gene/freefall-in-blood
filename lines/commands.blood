@@ -1,7 +1,7 @@
 /// The command lines the planner model writes, one action each: `click 10 20`, `type "hello"`,
 /// `press cmd+t`, `press #3`. A line becomes a checked `Command`, a `Rejected` with the reason the
 /// model is told, or nothing at all when it is prose.
-namespace deskmarshal.lines
+namespace actwell.lines
 
 pub const VERBS: [str; 20] = [
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait",
@@ -135,9 +135,9 @@ fn is_quoted(s: str) -> bool {
 
 /// Strip, then drop matching quotes and read the escapes inside them.
 pub fn unquote(text: str) -> str {
-    let s = deskmarshal.py.strip(text)
+    let s = actwell.py.strip(text)
     if !is_quoted(s) { return s }
-    let cs = deskmarshal.py.chars(s)
+    let cs = actwell.py.chars(s)
     let end = cs.len() - 1
     let out: str = ""
     let i: u64 = 1
@@ -165,7 +165,7 @@ pub fn unquote(text: str) -> str {
 
 /// Whether `text` opens a quote that never closes, as in a line that was cut off.
 fn is_unterminated(text: str) -> bool {
-    let s = deskmarshal.py.strip(text)
+    let s = actwell.py.strip(text)
     if s.is_empty() || (s.byte(0) != '"' && s.byte(0) != '\'') { return false }
     let i: u64 = 1
     while i < s.len() {
@@ -185,7 +185,7 @@ fn is_unterminated(text: str) -> bool {
 /// Straight quotes, no list bullet or code marks, and `click(10, 20)` as `click 10, 20`.
 fn clean(line: str) -> str {
     let cs: Vec<u32> = []
-    for c in deskmarshal.py.strip(line).chars() {
+    for c in actwell.py.strip(line).chars() {
         cs.push(match c {
             0x201C | 0x201D | 0x201E => '"',
             0x2018 | 0x2019 => '\'',
@@ -200,15 +200,15 @@ fn clean(line: str) -> str {
         while i < end && cs[i] == '`' { i += 1 }
     } else {
         // `1. click` or `1) click`, but not `1.5`.
-        while i < end && deskmarshal.py.is_digit(cs[i]) { i += 1 }
-        let numbered = i > 0 && i + 1 < end && (cs[i] == '.' || cs[i] == ')') && deskmarshal.py.is_space(cs[i + 1])
+        while i < end && actwell.py.is_digit(cs[i]) { i += 1 }
+        let numbered = i > 0 && i + 1 < end && (cs[i] == '.' || cs[i] == ')') && actwell.py.is_space(cs[i + 1])
         i = if numbered { i + 1 } else { 0 }
     }
-    let (from, to) = deskmarshal.py.strip_range(cs.view_of()[i..])
+    let (from, to) = actwell.py.strip_range(cs.view_of()[i..])
     from += i
     to += i
     while to > from && cs[to - 1] == '`' { to -= 1 }
-    let s = deskmarshal.py.strip(deskmarshal.py.text(cs.view_of()[from..to]))
+    let s = actwell.py.strip(actwell.py.text(cs.view_of()[from..to]))
     call_as_line(s)
 }
 
@@ -219,7 +219,7 @@ fn call_as_line(s: str) -> str {
     let open: u64 = 0
     while open < s.len() && (std.text.is_ascii_alpha(s.byte(open)) || s.byte(open) == '_') { open += 1 }
     if open == 0 || open >= s.len() || s.byte(open) != '(' { return s.clone() }
-    let body = if s.ends_with(";") { deskmarshal.py.strip(s[..s.len() - 1]) } else { s.clone() }
+    let body = if s.ends_with(";") { actwell.py.strip(s[..s.len() - 1]) } else { s.clone() }
     if !body.ends_with(")") || body.len() < open + 2 { return s.clone() }
     let inner: str = body[open + 1..body.len() - 1]
     if inner.contains("\n") { return s.clone() }
@@ -236,18 +236,18 @@ fn split_word(s: str) -> Option<Split> {
     let end: u64 = 0
     while end < s.len() && (std.text.is_ascii_alpha(s.byte(end)) || s.byte(end) == '_') { end += 1 }
     if end == 0 || s[end..].contains("\n") { return .None }
-    if end < s.len() && deskmarshal.py.is_word(s.decode_char(end).c) { return .None }
-    .Some(Split { word: s[..end].clone(), rest: deskmarshal.py.strip(s[end..]) })
+    if end < s.len() && actwell.py.is_word(s.decode_char(end).c) { return .None }
+    .Some(Split { word: s[..end].clone(), rest: actwell.py.strip(s[end..]) })
 }
 
-fn starts_with_number(s: str) -> bool { deskmarshal.py.number_len(deskmarshal.py.chars(s)) > 0 }
+fn starts_with_number(s: str) -> bool { actwell.py.number_len(actwell.py.chars(s)) > 0 }
 
 /// The first `n` words as numbers, or `.None` when one of them is not.
 fn numbers(tokens: [str], n: u64) -> Option<Vec<i64>> {
     if tokens.len() < n { return .None }
     let out: Vec<i64> = []
     for i in 0..n {
-        let .Some(v) = deskmarshal.py.number(tokens[i]) else { return .None }
+        let .Some(v) = actwell.py.number(tokens[i]) else { return .None }
         out.push(v)
     }
     .Some(out)
@@ -258,15 +258,15 @@ fn read_label(rest: str) -> Option<str> {
     let tail = after_colon(rest)
     if tail.is_empty() { return .Some("") }
     if !is_quoted(tail) { return .None }
-    let text = deskmarshal.py.squash(unquote(tail))
-    if deskmarshal.py.len(text) > MAX_LABEL_CHARS || !deskmarshal.py.is_printable(text) { return .None }
+    let text = actwell.py.squash(unquote(tail))
+    if actwell.py.len(text) > MAX_LABEL_CHARS || !actwell.py.is_printable(text) { return .None }
     .Some(text)
 }
 
 /// Stripped, without one leading colon.
 fn after_colon(s: str) -> str {
-    let t = deskmarshal.py.strip(s)
-    if t.starts_with(":") { deskmarshal.py.strip(t[1..]) } else { t }
+    let t = actwell.py.strip(s)
+    if t.starts_with(":") { actwell.py.strip(t[1..]) } else { t }
 }
 
 /// The name people see on an element: its title, label, placeholder, help, then id.
@@ -274,7 +274,7 @@ pub fn element_name(el: std.json.Value) -> str {
     for k in ["title", "label", "placeholder", "help", "id"] {
         if el.get_view(k) is .Some(v) {
             if v.as_str() is .Some(s) {
-                let name = deskmarshal.py.strip(s)
+                let name = actwell.py.strip(s)
                 if !name.is_empty() { return name }
             }
         }
@@ -298,16 +298,16 @@ fn set_element(mut a: Args, n: i64, elements: Option<Elements>) fails { Bad } {
 
 /// `press #3`, `type #2 "hello"`, `focus #1` or `point #4 "here"`.
 fn element_command(verb: str, right: bool, capitalized: bool, rest: str, raw: str, index: i64, elements: Option<Elements>) -> Option<Command> fails { Bad } {
-    let cs = deskmarshal.py.chars(rest)
+    let cs = actwell.py.chars(rest)
     let end: u64 = 1
-    while end < cs.len() && end < 7 && deskmarshal.py.is_digit(cs[end]) { end += 1 }
-    let is_element = !cs.is_empty() && cs[0] == '#' && end > 1 && (end == cs.len() || !deskmarshal.py.is_word(cs[end]))
+    while end < cs.len() && end < 7 && actwell.py.is_digit(cs[end]) { end += 1 }
+    let is_element = !cs.is_empty() && cs[0] == '#' && end > 1 && (end == cs.len() || !actwell.py.is_word(cs[end]))
     if !is_element {
         if capitalized { return .None }
         fail Bad { reason: "$verb needs #N (an element id from the table)" }
     }
-    let n = deskmarshal.py.int(cs.view_of()[1..end])
-    let tail = deskmarshal.py.strip(deskmarshal.py.text(cs.view_of()[end..]))
+    let n = actwell.py.int(cs.view_of()[1..end])
+    let tail = actwell.py.strip(actwell.py.text(cs.view_of()[end..]))
     if n < 1 || n > MAX_ELEMENT_ID { fail Bad { reason: "no element #$n in the table" } }
     let a = Args.new()
     let kind: str = ""
@@ -353,18 +353,18 @@ fn element_command(verb: str, right: bool, capitalized: bool, rest: str, raw: st
         }
     }
     if kind == "el_point" {
-        a.set_text("label", if label.is_empty() { deskmarshal.py.prefix(name, MAX_LABEL_CHARS) } else { label })
+        a.set_text("label", if label.is_empty() { actwell.py.prefix(name, MAX_LABEL_CHARS) } else { label })
     }
     .Some(canonical(kind, move a, line, raw, index))
 }
 
 fn check_typed(t: str) fails { Bad } {
     if t.is_empty() { fail Bad { reason: "type needs text" } }
-    if deskmarshal.py.len(t) > MAX_TYPE_CHARS { fail Bad { reason: "type text longer than $MAX_TYPE_CHARS chars" } }
+    if actwell.py.len(t) > MAX_TYPE_CHARS { fail Bad { reason: "type text longer than $MAX_TYPE_CHARS chars" } }
 }
 
 fn is_short_line(t: str, limit: u64) -> bool {
-    !deskmarshal.py.strip(t).is_empty() && deskmarshal.py.len(t) <= limit && deskmarshal.py.is_printable(t)
+    !actwell.py.strip(t).is_empty() && actwell.py.len(t) <= limit && actwell.py.is_printable(t)
 }
 
 /// `type`, `say`, `done`, `note`, `point` and `open`: one text.
@@ -398,13 +398,13 @@ fn outside(x: i64, y: i64) -> str { "point $x,$y outside screenshot" }
 
 /// `point X Y "label"`.
 fn point_at(rest: str, bounds: Bounds) -> Args fails { Bad } {
-    let cs = deskmarshal.py.chars(rest)
-    let first = deskmarshal.py.number_len(cs)
+    let cs = actwell.py.chars(rest)
+    let first = actwell.py.number_len(cs)
     let second = first
-    while second < cs.len() && (deskmarshal.py.is_space(cs[second]) || cs[second] == ',') { second += 1 }
-    let len = deskmarshal.py.number_len(cs.view_of()[second..])
-    let x = deskmarshal.py.number(deskmarshal.py.text(cs.view_of()[..first]))
-    let y = deskmarshal.py.number(deskmarshal.py.text(cs.view_of()[second..second + len]))
+    while second < cs.len() && (actwell.py.is_space(cs[second]) || cs[second] == ',') { second += 1 }
+    let len = actwell.py.number_len(cs.view_of()[second..])
+    let x = actwell.py.number(actwell.py.text(cs.view_of()[..first]))
+    let y = actwell.py.number(actwell.py.text(cs.view_of()[second..second + len]))
     if second == first || x.is_none() || y.is_none() {
         fail Bad { reason: "point needs X Y: point X Y \"label\"" }
     }
@@ -412,7 +412,7 @@ fn point_at(rest: str, bounds: Bounds) -> Args fails { Bad } {
     a.set_int("x", x ?? 0)
     a.set_int("y", y ?? 0)
     if !bounds.contains(a.int("x"), a.int("y")) { fail Bad { reason: outside(a.int("x"), a.int("y")) } }
-    let .Some(label) = read_label(deskmarshal.py.text(cs.view_of()[second + len..])) else {
+    let .Some(label) = read_label(actwell.py.text(cs.view_of()[second + len..])) else {
         fail Bad { reason: "point X Y takes an optional quoted label: point X Y \"label\"" }
     }
     a.set_text("label", label)
@@ -423,7 +423,7 @@ fn is_button(s: str) -> bool { s == "left" || s == "right" || s == "middle" }
 
 /// The verbs made of numbers and key names. `.None` for prose such as "move on to the next tab".
 fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys: bool) -> Option<Args> fails { Bad } {
-    let tokens = deskmarshal.py.split_args(rest)
+    let tokens = actwell.py.split_args(rest)
     let a = Args.new()
     match verb {
         "move" | "double" | "click" => {
@@ -438,13 +438,13 @@ fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys
             let button: str = if right { "right" } else { "left" }
             let count: i64 = 1
             for i in 2..tokens.len() {
-                let t = deskmarshal.py.lower(tokens[i])
+                let t = actwell.py.lower(tokens[i])
                 if is_button(t) {
                     button = t
                 } else if t == "x1" || t == "x2" || t == "x3" {
                     count = (t.byte(1) - '0').to_i64()
                 } else {
-                    fail Bad { reason: "unknown click option ${deskmarshal.py.repr(tokens[i])}" }
+                    fail Bad { reason: "unknown click option ${actwell.py.repr(tokens[i])}" }
                 }
             }
             a.set_text("button", button)
@@ -482,16 +482,16 @@ fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys
             if tokens.is_empty() { fail Bad { reason: "press needs KEY[+KEY]" } }
             let combo: str = if rest.contains("+") { rest.replace(" ", "") } else { tokens[0].clone() }
             let .Some(keys) = parse_combo(combo, windows_keys) else {
-                fail Bad { reason: "unknown key in ${deskmarshal.py.repr(rest)}" }
+                fail Bad { reason: "unknown key in ${actwell.py.repr(rest)}" }
             }
             a.set("keys", .Texts(keys))
         }
         "hold" | "release" => {
             if tokens.is_empty() { fail Bad { reason: "$verb needs KEY" } }
-            let name = deskmarshal.py.lower(tokens[0])
+            let name = actwell.py.lower(tokens[0])
             if name == "mouse" {
-                let button: str = if tokens.len() > 1 { deskmarshal.py.lower(tokens[1]) } else { "left" }
-                if !is_button(button) { fail Bad { reason: "unknown mouse button ${deskmarshal.py.repr(tokens[1])}" } }
+                let button: str = if tokens.len() > 1 { actwell.py.lower(tokens[1]) } else { "left" }
+                if !is_button(button) { fail Bad { reason: "unknown mouse button ${actwell.py.repr(tokens[1])}" } }
                 a.set_text("key", "mouse")
                 a.set_text("button", button)
                 a.set("modifier", .Flag(false))
@@ -501,7 +501,7 @@ fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys
             } else if verb == "release" && name == "all" {
                 a.set_text("key", "all")
             } else {
-                fail Bad { reason: "unknown key ${deskmarshal.py.repr(tokens[0])}" }
+                fail Bad { reason: "unknown key ${actwell.py.repr(tokens[0])}" }
             }
         }
         "wait" => {
@@ -511,7 +511,7 @@ fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys
         }
         "task" => {
             let gap = find_any(rest, " ")
-            let op = deskmarshal.py.lower(rest[..gap])
+            let op = actwell.py.lower(rest[..gap])
             let tail: str = if gap < rest.len() { rest[gap + 1..] } else { "" }
             a.set_text("op", op)
             if op == "add" {
@@ -520,7 +520,7 @@ fn plain_command(verb: str, right: bool, rest: str, bounds: Bounds, windows_keys
                 if t.is_empty() { fail Bad { reason: "task add needs text" } }
                 a.set_text("text", t)
             } else if op == "activate" || op == "done" {
-                let id = deskmarshal.py.strip(tail).trim_bytes({ b => b == '"' })
+                let id = actwell.py.strip(tail).trim_bytes({ b => b == '"' })
                 if id.is_empty() || id.len() > 18 || !all_digits(id) {
                     fail Bad { reason: "task $op needs a numeric ID" }
                 }
@@ -559,7 +559,7 @@ fn parse_command(raw: str, bounds: Bounds, index: i64, elements: Option<Elements
     if verb == "ink" {
         let shape: str = ""
         if split_word(rest) is .Some(s) {
-            shape = draw_alias(deskmarshal.py.lower(s.word))
+            shape = draw_alias(actwell.py.lower(s.word))
             rest = s.rest.clone()
         }
         if !is_draw_verb(shape) {
@@ -598,7 +598,7 @@ pub fn grid_point(value: i64, size: i64) -> i64 {
 /// A width or height on the 0-1000 grid in pixels, at least 1.
 pub fn grid_length(value: i64, size: i64) -> i64 {
     let v = std.num.clamp(value, 0, GRID)
-    std.num.max(deskmarshal.py.round(v.to_f64() / 1000.0 * size.to_f64()), 1)
+    std.num.max(actwell.py.round(v.to_f64() / 1000.0 * size.to_f64()), 1)
 }
 
 fn points_to_frame(mut a: Args, width: i64, height: i64) {

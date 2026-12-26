@@ -93,7 +93,7 @@ class TaskTab(ttk.Frame):
 
     def _form(self) -> None:
         b, settings = self.body, self.app.settings
-        ttk.Label(b, text=t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(b, text=t("What should Actwell do?", "Que doit faire Actwell ?"), style="Title.TLabel").pack(anchor="w")
         row = ttk.Frame(b)
         row.pack(fill="x", pady=(12, 6))
         self.beside = ttk.Frame(row)  # For what else can fill the field, such as a voice.
@@ -116,8 +116,8 @@ class TaskTab(ttk.Frame):
 
         ttk.Checkbutton(b, text=t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), variable=ask, command=keep).pack(anchor="w")
         self.ask = ask
-        wrapping(b, t("Ticked, you approve each step. Unticked, Deskmarshal clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
-                      "Cochée, tu valides chaque étape. Décochée, Deskmarshal clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."), "Soft.TLabel").pack(fill="x", pady=(6, 14))
+        wrapping(b, t("Ticked, you approve each step. Unticked, Actwell clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
+                      "Cochée, tu valides chaque étape. Décochée, Actwell clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."), "Soft.TLabel").pack(fill="x", pady=(6, 14))
         why = self.app.system.why_not()
         go = ttk.Button(b, text=t("Start", "Lancer"), style="Main.TButton", command=self._start)
         go.pack(anchor="w")
@@ -160,7 +160,7 @@ class TaskTab(ttk.Frame):
     def _ended(self) -> None:
         m, b = self.runner.message, self.body
         titles = {
-            "done": t("Done", "Terminé"), "waits": t("Deskmarshal needs your answer", "Deskmarshal attend ta réponse"),
+            "done": t("Done", "Terminé"), "waits": t("Actwell needs your answer", "Actwell attend ta réponse"),
             "turns": t("Stopped: too many turns", "Arrêté : trop d'étapes"), "stopped": t("Stopped", "Arrêté"),
         }
         ttk.Label(b, text=titles.get(m["how"], t("It did not work", "Ça n'a pas marché")), style="Title.TLabel").pack(anchor="w")
@@ -230,7 +230,7 @@ def open_outside(place: str) -> None:
     try:
         subprocess.Popen(["xdg-open", place], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
-        messagebox.showinfo("Deskmarshal", place)
+        messagebox.showinfo("Actwell", place)
 
 
 class AutomationsTab(ttk.Frame):
@@ -248,7 +248,7 @@ class AutomationsTab(ttk.Frame):
         for old in self.list.winfo_children():
             old.destroy()
         if not items:
-            wrapping(self.list, t("At the end of a task, Deskmarshal offers to automate it. What you keep comes here.", "À la fin d'une tâche, Deskmarshal propose de l'automatiser. Ce que tu gardes arrive ici."), "Soft.TLabel").pack(fill="x")
+            wrapping(self.list, t("At the end of a task, Actwell offers to automate it. What you keep comes here.", "À la fin d'une tâche, Actwell propose de l'automatiser. Ce que tu gardes arrive ici."), "Soft.TLabel").pack(fill="x")
         canvas = tk.Canvas(self.list, bg=BACK, highlightthickness=0)
         rows = ttk.Frame(canvas)
         bar = ttk.Scrollbar(self.list, orient="vertical", command=canvas.yview)
@@ -272,13 +272,13 @@ class AutomationsTab(ttk.Frame):
     def launch(self, a: dict) -> None:
         if self.app.runner.busy or self.app.system.why_not():
             return
-        alone = messagebox.askyesnocancel(a["name"], t("Launch on its own?\n\nYes: it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Deskmarshal knows still ask. Esc stops it.\nNo: it asks each time.",
-                                                       "Lancer en autonomie ?\n\nOui : elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Deskmarshal connaît demandent encore. Échap l'arrête.\nNon : elle demande à chaque fois."))
+        alone = messagebox.askyesnocancel(a["name"], t("Launch on its own?\n\nYes: it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Actwell knows still ask. Esc stops it.\nNo: it asks each time.",
+                                                       "Lancer en autonomie ?\n\nOui : elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Actwell connaît demandent encore. Échap l'arrête.\nNon : elle demande à chaque fois."))
         if alone is not None:
             self.app.launch(Task(automation=a["slug"], allow_routine=alone, **self.app.settings.model()))
 
     def delete(self, a: dict) -> None:
-        if messagebox.askokcancel(a["name"], t("Move this automation to the folder “trash” of .deskmarshal?", "Mettre cette automatisation dans le dossier « trash » de .deskmarshal ?")):
+        if messagebox.askokcancel(a["name"], t("Move this automation to the folder “trash” of .actwell?", "Mettre cette automatisation dans le dossier « trash » de .actwell ?")):
             trash = Path(a["folder"]).parent.parent / "trash"
             trash.mkdir(mode=0o700, exist_ok=True)
             n = 1
@@ -297,7 +297,7 @@ class SettingsTab(ttk.Frame):
 
 
 class Panel(tk.Toplevel):
-    """Top right, above everything. It never takes the keyboard from the app that Deskmarshal works in."""
+    """Top right, above everything. It never takes the keyboard from the app that Actwell works in."""
 
     WIDE = 360
 

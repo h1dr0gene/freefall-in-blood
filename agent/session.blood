@@ -1,8 +1,8 @@
 /// One task given to a model: what each of its lines would do, and what it is told next. Nothing is
 /// executed here: `agent/live.blood` does that.
-namespace deskmarshal.agent
+namespace actwell.agent
 
-/// What Deskmarshal would do with one line.
+/// What Actwell would do with one line.
 pub struct Answer {
     /// `run`, `score`, `ask`, `refuse` or `invalid`.
     pub outcome: str,
@@ -10,20 +10,26 @@ pub struct Answer {
     pub reason: str,
 }
 
-/// Judge one parsed line, and remember the keys it would hold.
-pub fn judge(mut g: deskmarshal.gate.Gate, p: deskmarshal.lines.Parsed) -> Answer {
-    let a = verdict_on(g, p)
-    if a.outcome != "refuse" && p is .Command(c) { g.note_ran(deskmarshal.gate.Line.of(c)) }
+/// Judge one parsed line, and remember what it would type and hold.
+pub fn judge(mut g: actwell.gate.Gate, mut t: Typed, p: actwell.lines.Parsed) -> Answer {
+    let a = verdict_on(g, t, p)
+    if a.outcome != "refuse" && p is .Command(c) {
+        let line = actwell.gate.Line.of(c)
+        t.note(g, line)
+        g.note_ran(line)
+    }
     a
 }
 
 /// Judge one parsed line. Nothing is remembered: it has not run yet.
-fn verdict_on(g: deskmarshal.gate.Gate, p: deskmarshal.lines.Parsed) -> Answer {
+fn verdict_on(g: actwell.gate.Gate, t: Typed, p: actwell.lines.Parsed) -> Answer {
     match p {
         .Rejected(r) => Answer { outcome: "invalid", line: r.raw.clone(), reason: r.reason.clone() },
         .Command(c) => {
-            let line = deskmarshal.gate.Line.of(c)
-            if g.check(line, []) is .Some(v) {
+            let line = actwell.gate.Line.of(c)
+            let found = g.check(line, [])
+            if found is .None { found = t.check(g, line) }
+            if found is .Some(v) {
                 return Answer { outcome: if v.action == .Deny { "refuse" } else { "ask" }, line: c.raw.clone(), reason: v.reason.clone() }
             }
             let risky = g.needs_risk_check(line, [])
@@ -49,9 +55,9 @@ pub fn Answer.to_json(a: Answer) -> std.json.Value {
 pub fn Answer.shown(a: Answer) -> str {
     let pad: str = ""
     for _ in a.outcome.len()..8 { pad.push(" ") }
-    let line = if deskmarshal.py.is_printable(a.line) { a.line.clone() } else { deskmarshal.py.repr(a.line) }
+    let line = if actwell.py.is_printable(a.line) { a.line.clone() } else { actwell.py.repr(a.line) }
     if a.reason.is_empty() { return "${a.outcome}$pad$line" }
-    let reason = if deskmarshal.py.is_printable(a.reason) { a.reason.clone() } else { deskmarshal.py.repr(a.reason) }
+    let reason = if actwell.py.is_printable(a.reason) { a.reason.clone() } else { actwell.py.repr(a.reason) }
     "${a.outcome}$pad$line\n        $reason"
 }
 
@@ -67,11 +73,12 @@ pub enum End {
 }
 
 pub struct Session {
-    pub progress: deskmarshal.model.Progress,
+    pub progress: actwell.model.Progress,
     pub end: Option<End>,
-    gate: deskmarshal.gate.Gate,
-    parser: deskmarshal.lines.LineParser,
-    space: deskmarshal.lines.Space,
+    gate: actwell.gate.Gate,
+    typed: Typed,
+    parser: actwell.lines.LineParser,
+    space: actwell.lines.Space,
     width: i64,
     height: i64,
     /// What this turn's lines were.
@@ -79,13 +86,14 @@ pub struct Session {
     spoke: bool,
 }
 
-pub fn Session.new(task: str, max_turns: u64, platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, width: i64, height: i64) -> Session
-    fails { deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize }
+pub fn Session.new(task: str, max_turns: u64, platform: actwell.gate.Platform, space: actwell.lines.Space, width: i64, height: i64) -> Session
+    fails { actwell.gate.BadPattern, actwell.lines.NoFrameSize }
 {
     Session {
-        progress: deskmarshal.model.Progress { task: task.clone(), max_turns },
+        progress: actwell.model.Progress { task: task.clone(), max_turns },
         end: .None,
-        gate: deskmarshal.gate.Gate.new(platform)?,
+        gate: actwell.gate.Gate.new(platform)?,
+        typed: Typed {},
         parser: new_parser(platform, space, width, height)?,
         space, width, height,
         acted: false,
@@ -93,20 +101,20 @@ pub fn Session.new(task: str, max_turns: u64, platform: deskmarshal.gate.Platfor
     }
 }
 
-fn new_parser(platform: deskmarshal.gate.Platform, space: deskmarshal.lines.Space, width: i64, height: i64) -> deskmarshal.lines.LineParser fails { deskmarshal.lines.NoFrameSize } {
-    let bounds = deskmarshal.lines.Bounds { width: .Some(width), height: .Some(height) }
-    deskmarshal.lines.LineParser.new(bounds, space, .None, platform == .Windows)?
+fn new_parser(platform: actwell.gate.Platform, space: actwell.lines.Space, width: i64, height: i64) -> actwell.lines.LineParser fails { actwell.lines.NoFrameSize } {
+    let bounds = actwell.lines.Bounds { width: .Some(width), height: .Some(height) }
+    actwell.lines.LineParser.new(bounds, space, .None, platform == .Windows)?
 }
 
 /// What the model reads this turn.
-pub fn Session.context(s: Session) -> str { deskmarshal.model.build_context(s.progress, s.width, s.height, s.space, true) }
+pub fn Session.context(s: Session) -> str { actwell.model.build_context(s.progress, s.width, s.height, s.space, true) }
 
 /// Read more of the reply. Lines after `done` do not count.
 pub fn Session.hear(mut s: Session, chunk: str) -> Vec<Answer> { s.take(s.parser.feed(chunk)) }
 
 /// The reply is over. A reply cut at its limit loses its last line, which may be half written:
 /// `press cmd+shift+d` cut short is another command.
-pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { deskmarshal.lines.NoFrameSize } {
+pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { actwell.lines.NoFrameSize } {
     if cut { s.parser.buffer = "" }
     let out = s.take(s.parser.flush())
     if cut { s.progress.feedback.push("Your last reply was cut at its length limit, so its last line did not run. Write fewer lines.") }
@@ -121,13 +129,13 @@ pub fn Session.end_turn(mut s: Session, cut: bool) -> Vec<Answer> fails { deskma
     out
 }
 
-fn Session.take(mut s: Session, parsed: Vec<deskmarshal.lines.Parsed>) -> Vec<Answer> {
+fn Session.take(mut s: Session, parsed: Vec<actwell.lines.Parsed>) -> Vec<Answer> {
     let out: Vec<Answer> = []
     for p in parsed {
         if s.end is .Some(_) { break }
-        let a = judge(mut s.gate, p)
+        let a = judge(mut s.gate, mut s.typed, p)
         match p {
-            .Rejected(r) => s.progress.feedback.push("rejected ${deskmarshal.py.repr(r.raw)}: ${r.reason}"),
+            .Rejected(r) => s.progress.feedback.push("rejected ${actwell.py.repr(r.raw)}: ${r.reason}"),
             .Command(c) => {
                 if a.outcome == "refuse" {
                     s.acted = true

@@ -1,7 +1,7 @@
 ; The installer for Windows: for this user only, so no administrator is asked. See package.sh.
-#define Name "Deskmarshal"
+#define Name "Actwell"
 [Setup]
-AppId=io.github.h1dr0gene.deskmarshal
+AppId=io.github.h1dr0gene.actwell
 AppName={#Name}
 AppVersion={#Version}
 AppPublisher=h1dr0gene
@@ -15,7 +15,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 WizardStyle=modern
-SetupIconFile=deskmarshal.ico
+SetupIconFile=actwell.ico
 UninstallDisplayIcon={app}\{#Name}.exe
 Compression=lzma2
 SolidCompression=yes

@@ -1,6 +1,6 @@
 """Choosing an AI: the first thing that a new user sees, and the top of the settings. One click for
 ChatGPT, one field for a key, one click for a free model on this computer. The work is done by
-`deskmarshal setup` (model/setup.blood)."""
+`actwell setup` (model/setup.blood)."""
 
 import re
 import sys
@@ -50,7 +50,7 @@ class Connect(ttk.Frame):
         self.key, self.address, self.vendor, self.trouble, self.detail = key, address, what, "", ""
         argv = [brain.program(), "setup", what] + (["--base-url", address] if address else [])
         try:
-            self.setup = brain.Brain(argv, {"DESKMARSHAL_KEY": key}, self.app.jobs.put, self._hear, self._left)
+            self.setup = brain.Brain(argv, {"ACTWELL_KEY": key}, self.app.jobs.put, self._hear, self._left)
         except OSError as e:
             return self._failed(str(e))
         self.show("busy")
@@ -140,7 +140,7 @@ class Connect(ttk.Frame):
         link.pack(anchor="w", pady=(12, 0))
 
     def _choose(self) -> None:
-        self._title(t("Welcome! Which AI should Deskmarshal use?", "Bienvenue ! Quelle IA doit utiliser Deskmarshal ?") if self.welcome else t("Which AI should Deskmarshal use?", "Quelle IA doit utiliser Deskmarshal ?"),
+        self._title(t("Welcome! Which AI should Actwell use?", "Bienvenue ! Quelle IA doit utiliser Actwell ?") if self.welcome else t("Which AI should Actwell use?", "Quelle IA doit utiliser Actwell ?"),
                     t("It looks at pictures of your screen to know where to click.", "Elle regarde des images de ton écran pour savoir où cliquer."))
         signed = self.here.get("chatgpt")
         self.first = self._card(t("My ChatGPT account", "Mon compte ChatGPT"),
@@ -175,7 +175,7 @@ class Connect(ttk.Frame):
         return entry
 
     def _key(self) -> None:
-        self._title(t("Paste your key", "Colle ta clé"), t("Deskmarshal sees by itself which service it is from.", "Deskmarshal reconnaît tout seul de quel service elle vient."))
+        self._title(t("Paste your key", "Colle ta clé"), t("Actwell sees by itself which service it is from.", "Actwell reconnaît tout seul de quel service elle vient."))
         self.entry = self._entry(t("Key", "Clé"), self.key, show="•")
         self.entry.focus_set()
 
@@ -231,8 +231,8 @@ class Connect(ttk.Frame):
 
     def _browser(self, url: str) -> None:
         self._title(t("Sign in, in your browser", "Connecte-toi dans ton navigateur"),
-                    t("A ChatGPT page just opened. Come back here afterwards: Deskmarshal sees by itself that you are signed in. It never sees your password.",
-                      "Une page ChatGPT vient de s'ouvrir. Reviens ici après : Deskmarshal voit tout seul que tu es connecté. Il ne voit jamais ton mot de passe."))
+                    t("A ChatGPT page just opened. Come back here afterwards: Actwell sees by itself that you are signed in. It never sees your password.",
+                      "Une page ChatGPT vient de s'ouvrir. Reviens ici après : Actwell voit tout seul que tu es connecté. Il ne voit jamais ton mot de passe."))
         self.words = self.count = ttk.Label(self.body)
         self.bar = ttk.Progressbar(self.body, mode="indeterminate")
         self.bar.pack(fill="x", pady=(16, 0))

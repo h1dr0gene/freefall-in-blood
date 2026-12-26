@@ -54,13 +54,13 @@ struct Permissions: View {
                             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                             open("Privacy_Accessibility")
                         }
-                        Text(t("In the list that opens, turn on the switch next to Deskmarshal.", "Dans la liste qui s'ouvre, active l'interrupteur à côté de Deskmarshal."))
+                        Text(t("In the list that opens, turn on the switch next to Actwell.", "Dans la liste qui s'ouvre, active l'interrupteur à côté de Actwell."))
                             .font(.callout).foregroundStyle(.secondary)
                         if !screen {
                             HStack {
                                 Text(t("Already turned on? macOS only sees it after a restart of the app.", "Déjà activé ? macOS ne le voit qu'après un redémarrage de l'app.")).font(.callout).foregroundStyle(.secondary)
                                 Spacer()
-                                Button(t("Restart Deskmarshal", "Redémarrer Deskmarshal"), action: Self.restart)
+                                Button(t("Restart Actwell", "Redémarrer Actwell"), action: Self.restart)
                             }
                         }
                     }
@@ -125,7 +125,7 @@ struct TaskView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?")).font(.title2.bold())
+            Text(t("What should Actwell do?", "Que doit faire Actwell ?")).font(.title2.bold())
             HStack(alignment: .top) {
                 TextEditor(text: $text).font(.body).frame(height: 90).padding(4)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
@@ -136,8 +136,8 @@ struct TaskView: View {
             }
             .font(.callout)
             Toggle(t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), isOn: $askEach)
-            Text(t("Ticked, you approve each step. Unticked, Deskmarshal clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
-                   "Cochée, tu valides chaque étape. Décochée, Deskmarshal clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."))
+            Text(t("Ticked, you approve each step. Unticked, Actwell clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
+                   "Cochée, tu valides chaque étape. Décochée, Actwell clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button(t("Start", "Lancer")) { runner.start(choice.task(text: text, allowRoutine: !askEach)) }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
@@ -184,7 +184,7 @@ struct ResultView: View {
     private func title(_ m: BrainMessage) -> String {
         switch m.how {
         case "done": return t("Done", "Terminé")
-        case "waits": return t("Deskmarshal needs your answer", "Deskmarshal attend ta réponse")
+        case "waits": return t("Actwell needs your answer", "Actwell attend ta réponse")
         case "turns": return t("Stopped: too many turns", "Arrêté : trop d'étapes")
         case "stopped": return t("Stopped", "Arrêté")
         default: return t("It did not work", "Ça n'a pas marché")
@@ -259,8 +259,8 @@ struct AutomationsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("Automations", "Automatisations")).font(.title2.bold())
             if items.isEmpty {
-                Text(t("At the end of a task, Deskmarshal offers to automate it. What you keep comes here.",
-                       "À la fin d'une tâche, Deskmarshal propose de l'automatiser. Ce que tu gardes arrive ici.")).foregroundStyle(.secondary)
+                Text(t("At the end of a task, Actwell offers to automate it. What you keep comes here.",
+                       "À la fin d'une tâche, Actwell propose de l'automatiser. Ce que tu gardes arrive ici.")).foregroundStyle(.secondary)
             }
             List(items) { a in
                 HStack {
@@ -289,8 +289,8 @@ struct AutomationsView: View {
             Button(t("Launch on its own", "Lancer en autonomie")) { launch(a, true) }
             Button(t("Launch, and ask me each time", "Lancer, et me demander à chaque fois")) { launch(a, false) }
         } message: { _ in
-            Text(t("On its own, it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Deskmarshal knows still ask. Esc stops it.",
-                   "En autonomie, elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Deskmarshal connaît demandent encore. Échap l'arrête."))
+            Text(t("On its own, it clicks and types without asking, even on Send or Delete. Only the risky shortcuts and texts that Actwell knows still ask. Esc stops it.",
+                   "En autonomie, elle clique et tape sans demander, même sur Envoyer ou Supprimer. Seuls les raccourcis et textes risqués que Actwell connaît demandent encore. Échap l'arrête."))
         }
     }
 

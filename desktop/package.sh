@@ -13,27 +13,27 @@ if [ "${OS:-}" = Windows_NT ]; then
     MSYS2_ARG_CONV_EXCL="*" "$iscc" /Qp "/DVersion=$version" windows.iss
     exit
 fi
-tar -C dist -czf ../Deskmarshal-Linux.tar.gz Deskmarshal
+tar -C dist -czf ../Actwell-Linux.tar.gz Actwell
 deb="build/deb"
 rm -rf "$deb"
 mkdir -p "$deb/DEBIAN" "$deb/opt" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/256x256/apps"
-cp -R dist/Deskmarshal "$deb/opt/deskmarshal"
-rm "$deb/opt/deskmarshal/install.sh"
-cp deskmarshal.png "$deb/usr/share/icons/hicolor/256x256/apps/"
-cat > "$deb/usr/share/applications/deskmarshal.desktop" <<'END'
+cp -R dist/Actwell "$deb/opt/actwell"
+rm "$deb/opt/actwell/install.sh"
+cp actwell.png "$deb/usr/share/icons/hicolor/256x256/apps/"
+cat > "$deb/usr/share/applications/actwell.desktop" <<'END'
 [Desktop Entry]
 Type=Application
-Name=Deskmarshal
+Name=Actwell
 Comment=Say what to do, and it uses the computer for you
 Comment[fr]=Dis ce qu'il faut faire, et il utilise l'ordinateur pour toi
-Exec=/opt/deskmarshal/Deskmarshal
-Icon=deskmarshal
+Exec=/opt/actwell/Actwell
+Icon=actwell
 Terminal=false
 Categories=Utility;
-StartupWMClass=Deskmarshal
+StartupWMClass=Actwell
 END
 cat > "$deb/DEBIAN/control" <<END
-Package: deskmarshal
+Package: actwell
 Version: $version
 Architecture: amd64
 Maintainer: h1dr0gene <https://github.com/h1dr0gene/freefall-in-blood>
@@ -46,4 +46,4 @@ Description: an agent that uses the computer for you
  Say what to do: it looks at the screen, clicks and types, and asks first.
 END
 chmod -R go-w "$deb"
-dpkg-deb --root-owner-group --build "$deb" ../Deskmarshal-Linux.deb > /dev/null
+dpkg-deb --root-owner-group --build "$deb" ../Actwell-Linux.deb > /dev/null

@@ -1,5 +1,5 @@
 /// Getting a model ready for who has none: ChatGPT, a key, or a free model on this computer. An app runs
-/// `deskmarshal setup WHAT` and reads one JSON object per line:
+/// `actwell setup WHAT` and reads one JSON object per line:
 ///
 ///     {"type":"progress","done":12,"all":127}      a download, in megabytes
 ///     {"type":"open","url":"https://..."}          the page to open in the user's browser
@@ -8,7 +8,7 @@
 ///     {"type":"failed","text":"..."}
 ///
 /// It ends after `ready`, `which` or `failed`. Ending the program cancels what it does.
-namespace deskmarshal.model
+namespace actwell.model
 
 fn say(message: [(str, std.json.Value)]) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out("${object(message).encode()}\n") catch { _ => {} }
@@ -46,13 +46,13 @@ pub fn vendor_of(key: str) -> str {
 }
 
 /// Run one `setup`. `what` is `chatgpt`, `local`, `look`, a vendor, or `key` for the vendor
-/// that the key in DESKMARSHAL_KEY is from.
+/// that the key in ACTWELL_KEY is from.
 pub fn setup(what: str, base_url: str)
     needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
 {
     let vendor = what.clone()
     if what == "key" {
-        vendor = vendor_of(std.sys.Env.var("DESKMARSHAL_KEY") ?? "")
+        vendor = vendor_of(std.sys.Env.var("ACTWELL_KEY") ?? "")
         if vendor.is_empty() {
             say([("type", text("which"))])
             return
@@ -111,7 +111,7 @@ const SEEING: [str; 14] = [
 
 fn first_that_sees(models: [str]) -> Option<str> {
     for s in SEEING {
-        for m in models { if std.text.contains(deskmarshal.py.lower(m), s) { return .Some(m.clone()) } }
+        for m in models { if std.text.contains(actwell.py.lower(m), s) { return .Some(m.clone()) } }
     }
     .None
 }
@@ -221,7 +221,7 @@ fn Codex.sign_in(mut c: Codex) -> bool needs { std.sys.Stdio, std.sys.Clock } fa
         let p = member(m, "params")
         if member(p, "success").as_bool() ?? false { return true }
         let why = member(p, "error").as_str() ?? ""
-        fail NoAnswer { why: if why.is_empty() { "the sign-in did not finish" } else { "the sign-in did not finish: ${deskmarshal.py.prefix(why, 200)}" } }
+        fail NoAnswer { why: if why.is_empty() { "the sign-in did not finish" } else { "the sign-in did not finish: ${actwell.py.prefix(why, 200)}" } }
     }
 }
 
@@ -234,7 +234,7 @@ fn fetch_codex(home: str)
     fails { NoAnswer }
 {
     if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
-    for d in ["$home/.deskmarshal", "$home/.deskmarshal/codex"] {
+    for d in ["$home/.actwell", "$home/.actwell/codex"] {
         if !(std.sys.Fs.exists(d) catch { _ => false }) { std.sys.Fs.create_dir_mode(d, 448) catch { _ => fail no_file(d) } }
     }
     let what = codex_download()

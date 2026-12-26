@@ -2,7 +2,7 @@
 # Try every way of reaching a model with a pretend server: one dry run each, the lists of models, a
 # refused key, and the download of a local model.
 #
-#   tools/try_models.sh ./deskmarshal
+#   tools/try_models.sh ./actwell
 set -eu
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -43,8 +43,8 @@ expect gemini '"model":"gemini-3.8-flash","models":["gemini-3.8-flash","gemini-o
 expect ollama '"model":"qwen3-vl:8b"'
 expect local '"ready","provider":"ollama","model":"qwen3-vl:4b-instruct"'
 [ "$(grep -c progress "$work/out.txt")" -ge 5 ]
-DESKMARSHAL_KEY=sk-ant-test expect key '"provider":"anthropic"'
-DESKMARSHAL_KEY=sk-unknown expect key '"which"'
+(export ACTWELL_KEY=sk-ant-test; expect key '"provider":"anthropic"')
+(export ACTWELL_KEY=sk-unknown; expect key '"which"')
 for v in ANTHROPIC:anthropic GEMINI:gemini OPENROUTER:openrouter; do
     env "${v%:*}_API_KEY=wrong" "$program" setup "${v#*:}" --base-url "$url" > "$work/out.txt"
     grep -q '"failed".*HTTP 401' "$work/out.txt" && ! grep -q "wrong" "$work/out.txt" || { cat "$work/out.txt"; exit 1; }

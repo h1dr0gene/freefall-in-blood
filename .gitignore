@@ -6,7 +6,7 @@
 *.exp
 *.o
 *.obj
-/deskmarshal
+/actwell
 /mac/.build/
 /mac/build/
 /mac/build-brain
@@ -14,5 +14,5 @@ __pycache__/
 /desktop/venv/
 /desktop/dist/
 /desktop/build/
-/desktop/deskmarshal-brain
+/desktop/actwell-brain
 /desktop/*.spec

@@ -1,7 +1,7 @@
-"""`Deskmarshal --self-test FOLDER` checks the real thing on this computer, in a window of its own:
+"""`Actwell --self-test FOLDER` checks the real thing on this computer, in a window of its own:
 typing, keys, clicks, screenshots, the Esc key, and a whole session with the pretend model
-(tools/fake_model.py, at DESKMARSHAL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and
-exits with 1 when something failed. The same as mac/Sources/DeskmarshalApp/SelfTest.swift."""
+(tools/fake_model.py, at ACTWELL_TEST_MODEL). It writes `report.txt` and pictures to FOLDER, and
+exits with 1 when something failed. The same as mac/Sources/ActwellApp/SelfTest.swift."""
 
 import io
 import json
@@ -94,7 +94,7 @@ class SelfTest:
         self.folder, self.report, self.failed = folder, [], False
         for old in ("settings.json", "keys.json"):
             (folder / old).unlink(missing_ok=True)
-        self.app = App(Settings(folder / "settings.json", Vault("Deskmarshal self-test", folder / "keys.json")))
+        self.app = App(Settings(folder / "settings.json", Vault("Actwell self-test", folder / "keys.json")))
         self.app.keeps_window = True
 
     def note(self, line: str) -> None:
@@ -289,7 +289,7 @@ class SelfTest:
     def first_launch(self) -> None:
         """Nothing is chosen: one question, then a key that is refused, one that works, a free model and
         the sign-in page."""
-        app, s, model = self.app, self.app.settings, os.environ.get("DESKMARSHAL_TEST_MODEL")
+        app, s, model = self.app, self.app.settings, os.environ.get("ACTWELL_TEST_MODEL")
         app.front()
         app.root.geometry("+40+40")
         self.pause(0.7)
@@ -306,7 +306,7 @@ class SelfTest:
         self.grab("first-ollama", app.root)
         if not model:
             app.greeted()
-            return self.note("the rest of the first launch is not checked: DESKMARSHAL_TEST_MODEL is not set")
+            return self.note("the rest of the first launch is not checked: ACTWELL_TEST_MODEL is not set")
         choice.run("anthropic", "wrong", model)
         self.until(lambda: choice.trouble)
         self.check("a wrong key is refused in plain words", choice.phase == "key" and "HTTP" not in choice.trouble and "401" in choice.detail and not s.ready, choice.detail)
@@ -333,7 +333,7 @@ class SelfTest:
         self.until(lambda: choice.phase == "ready")
         self.check("a key is enough: the service and the model are found", (s.provider, s.models.get("anthropic")) == ("anthropic", "claude-haiku-5-5"), f"{s.provider} {s.models}")
         again = Settings(s.file, s.vault)
-        self.check("the next launch asks nothing", again.ready and again.model()["secrets"] == {"DESKMARSHAL_KEY": "sk-ant-test"})
+        self.check("the next launch asks nothing", again.ready and again.model()["secrets"] == {"ACTWELL_KEY": "sk-ant-test"})
         self.check("the key is not in the settings file", "sk-ant-test" not in s.file.read_text("utf-8"))
         if sys.platform != "win32":
             self.check("only this user can read the keys", s.vault.file.stat().st_mode & 0o777 == 0o600, oct(s.vault.file.stat().st_mode))
@@ -403,7 +403,7 @@ class SelfTest:
         scale = max(1, max(wide, high) / picture.LONGEST_SIDE)
         click = (left + 100.5 * scale, top + 200.5 * scale)
         window = tk.Toplevel(app.root)
-        window.title("Deskmarshal self-test")
+        window.title("Actwell self-test")
         window.geometry(f"520x300+{int(click[0]) - 60}+{int(click[1]) - 60}")
         window.attributes("-topmost", True)
         presses = []
@@ -449,7 +449,7 @@ class SelfTest:
         self.check("a click presses the button", presses == [1], f"{problem}{len(presses)}")
         click_at(*click)
 
-        # Esc from the user stops, Esc from Deskmarshal goes to the app.
+        # Esc from the user stops, Esc from Actwell goes to the app.
         stopped = []
         watch = system.EscapeWatch(lambda: stopped.append(1))
         problem = post({"kind": "key_down", "key": "escape"}, {"kind": "key_up", "key": "escape"})
@@ -497,9 +497,9 @@ class SelfTest:
         app.runner._show("idle")
         click_at(*click)
 
-        model = os.environ.get("DESKMARSHAL_TEST_MODEL")
+        model = os.environ.get("ACTWELL_TEST_MODEL")
         if not model:
-            return self.note("no session: DESKMARSHAL_TEST_MODEL is not set")
+            return self.note("no session: ACTWELL_TEST_MODEL is not set")
         r = app.runner
         r.start(Task(text="say hello", **app.settings.model()))
         asked = []

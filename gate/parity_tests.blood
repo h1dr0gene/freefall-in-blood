@@ -1,6 +1,6 @@
 /// Every case in Freefall's own gate fixture, checked against what its Python gate answered.
 /// `fixtures/gate_cases.json.gz` is the file the original ships for its Rust port.
-namespace deskmarshal.gate
+namespace actwell.gate
 
 fn load(name: str) -> std.json.Value needs { std.sys.Fs } {
     let packed = std.sys.Fs.read("fixtures/$name") catch { _ => [] }
@@ -53,7 +53,7 @@ fn bit(hex: str, i: u64) -> bool {
 fn has_long_blank(cs: [u32]) -> bool {
     let run: u64 = 0
     for c in cs {
-        run = if deskmarshal.py.is_space(c) { run + 1 } else { 0 }
+        run = if actwell.py.is_space(c) { run + 1 } else { 0 }
         if run >= 1000 { return true }
     }
     false
@@ -67,20 +67,20 @@ fn check_texts(what: str, cases: std.json.Value) -> u64 needs { std.sys.Stdio } 
     for i in 0..cases.len() {
         let c = item(cases, i)
         let text = string(item(c, 0))
-        let cs = deskmarshal.py.chars(text)
+        let cs = actwell.py.chars(text)
         let want = number(item(c, 1))
         let want_text = item(c, 2).as_str() ?? text
         let normalized = normalize_for_deny(cs)
         let got: u32 = if p.denies(normalized) { 1 } else { 0 }
         if p.windows_denies(cs) { got += 2 }
         if p.windows_asks(cs) { got += 4 }
-        if got == want && deskmarshal.py.text(normalized) == want_text { continue }
+        if got == want && actwell.py.text(normalized) == want_text { continue }
         if got > want && has_long_blank(cs) {
             stricter += 1
             continue
         }
         if bad < 15 {
-            std.sys.Stdio.eprintln("${deskmarshal.py.prefix(deskmarshal.py.repr(text), 300)}\n  blood  $got ${deskmarshal.py.prefix(deskmarshal.py.repr(deskmarshal.py.text(normalized)), 300)}\n  python $want ${deskmarshal.py.prefix(deskmarshal.py.repr(want_text), 300)}")
+            std.sys.Stdio.eprintln("${actwell.py.prefix(actwell.py.repr(text), 300)}\n  blood  $got ${actwell.py.prefix(actwell.py.repr(actwell.py.text(normalized)), 300)}\n  python $want ${actwell.py.prefix(actwell.py.repr(want_text), 300)}")
         }
         bad += 1
     }
@@ -174,7 +174,7 @@ test "text templates are judged as in Python with every swept character" {
             for i in 0..all.len() {
                 let one: str = ""
                 one.push_scalar(all[i])
-                let cs = deskmarshal.py.chars(std.text.replace(template, "{}", one))
+                let cs = actwell.py.chars(std.text.replace(template, "{}", one))
                 let got = if windows { p.windows_denies(cs) } else { p.denies(normalize_for_deny(cs)) }
                 if got != bit(bits, i) {
                     if bad < 15 { std.sys.Stdio.eprintln("$template with ${all[i]}: blood $got") }

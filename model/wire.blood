@@ -1,5 +1,5 @@
 /// What is sent to a model's server, and what its events mean. Nothing here uses the network.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// A question to the model.
 pub struct Request {
@@ -113,13 +113,13 @@ const THINKING_ROOM: i64 = 2_048
 
 /// The number after `family` in a model's name, such as 5 in `claude-haiku-5-5`, and the one after it.
 fn version_in(model: str, family: str) -> (i64, i64) {
-    let name = deskmarshal.py.lower(model)
+    let name = actwell.py.lower(model)
     let at = std.text.find(name, family) catch { _ => return (0, 0) }
     let found: Vec<i64> = []
     let digits: str = ""
-    for c in deskmarshal.py.chars("${name[at + family.len()..]}-") {
+    for c in actwell.py.chars("${name[at + family.len()..]}-") {
         if c >= 48 && c <= 57 {
-            digits.push(deskmarshal.py.text([c]))
+            digits.push(actwell.py.text([c]))
         } else if !digits.is_empty() {
             found.push(std.num.parse_i64(digits) ?? 0)
             digits = ""
@@ -172,8 +172,8 @@ fn Endpoint.generate_body(e: Endpoint, r: Request) -> std.json.Value {
 
 /// Moonshot's Kimi models refuse any temperature but 1.
 fn wants_unit_temperature(model: str) -> bool {
-    let name = deskmarshal.py.lower(model)
-    for part in std.text.split(deskmarshal.py.lower(model), "/") { name = part.clone() }
+    let name = actwell.py.lower(model)
+    for part in std.text.split(actwell.py.lower(model), "/") { name = part.clone() }
     std.text.starts_with(name, "kimi-")
 }
 
@@ -208,7 +208,7 @@ pub fn error_text(v: std.json.Value) -> str {
 
 /// Read one event.
 pub fn Api.event(a: Api, data: str) -> Event {
-    if deskmarshal.py.strip(data) == "[DONE]" { return .End }
+    if actwell.py.strip(data) == "[DONE]" { return .End }
     let v = std.json.decode<std.json.Value>(data) catch { _ => return .Failed("the server sent a reply that is not valid JSON") }
     match a {
         .Chat => chat_event(v),
@@ -282,10 +282,10 @@ pub fn Endpoint.safe_message(e: Endpoint, message: str) -> str {
     let clean = message.clone()
     if e.key is .Some(k) { if !k.is_empty() { clean = std.text.replace(clean, k, MARK) } }
     let out: str = ""
-    for word in std.text.split(deskmarshal.py.squash(clean), " ") {
+    for word in std.text.split(actwell.py.squash(clean), " ") {
         if !out.is_empty() { out.push(" ") }
         out.push(if std.text.contains(word, "sk-") { MARK } else { word })
     }
-    let kept = deskmarshal.py.prefix(out, 200)
-    if deskmarshal.py.is_printable(kept) { kept } else { deskmarshal.py.repr(kept) }
+    let kept = actwell.py.prefix(out, 200)
+    if actwell.py.is_printable(kept) { kept } else { actwell.py.repr(kept) }
 }

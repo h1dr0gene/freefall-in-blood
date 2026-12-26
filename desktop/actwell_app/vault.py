@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 class Vault:
-    def __init__(self, name: str = "Deskmarshal", file: Path = Path.home() / ".deskmarshal" / "keys.json"):
+    def __init__(self, name: str = "Actwell", file: Path = Path.home() / ".actwell" / "keys.json"):
         self.name, self.file = name, file
 
     if sys.platform == "win32":

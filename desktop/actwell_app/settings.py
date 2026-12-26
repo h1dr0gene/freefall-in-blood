@@ -6,7 +6,7 @@ from pathlib import Path
 from .vault import Vault
 from .words import t
 
-FILE = Path.home() / ".deskmarshal" / "app.json"
+FILE = Path.home() / ".actwell" / "app.json"
 
 # Those that need a key: their name for people, and the page that gives a key.
 WITH_KEY = {
@@ -70,5 +70,5 @@ class Settings:
         return {
             "provider": f"{self.provider}:{name or ('default' if self.provider == 'chatgpt' else '')}",
             "base_url": self.addresses.get(self.provider, ""),
-            "secrets": {"DESKMARSHAL_KEY": key} if key else {},
+            "secrets": {"ACTWELL_KEY": key} if key else {},
         }
