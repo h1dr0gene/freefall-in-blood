@@ -1,0 +1,367 @@
+/// The gate: what a command may do. Some lines are refused, some always ask first, and the others
+/// may need a risk check. A line that is refused never runs, whatever the settings.
+namespace freefall.gate
+
+/// The computer the commands run on.
+@derive(Copy, Eq)
+pub enum Platform {
+    Macos,
+    Windows,
+    Linux,
+}
+
+pub fn Platform.parse(name: str) -> Option<Platform> {
+    match name {
+        "macos" => .Some(.Macos),
+        "windows" => .Some(.Windows),
+        "linux" => .Some(.Linux),
+        _ => .None,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Action {
+    Allow,
+    Confirm,
+    Deny,
+}
+
+pub fn Action.name(a: Action) -> str {
+    match a {
+        .Allow => "allow",
+        .Confirm => "confirm",
+        .Deny => "deny",
+    }
+}
+
+pub struct Verdict {
+    pub action: Action,
+    pub reason: str,
+}
+
+fn verdict(action: Action, reason: str) -> Verdict { Verdict { action, reason: reason.clone() } }
+
+/// What the rules read of a command line.
+pub struct Line {
+    pub verb: str = "",
+    /// What `type` and `el_type` type.
+    pub text: str = "",
+    /// The keys `press` presses together.
+    pub keys: Vec<str> = [],
+    /// What `hold` and `release` act on: a key, `mouse` or `all`.
+    pub key: Option<str> = .None,
+    /// Whether the held key is a modifier.
+    pub modifier: bool = false,
+}
+
+pub fn Line.of(c: freefall.lines.Command) -> Line {
+    Line {
+        verb: c.verb.clone(),
+        text: c.args.text("text"),
+        keys: c.args.texts("keys"),
+        key: if c.args.has("key") { .Some(c.args.text("key")) } else { .None },
+        modifier: c.args.flag("modifier"),
+    }
+}
+
+// Move to Trash, Empty Trash, delete at once.
+const DELETE_COMBOS: [str; 3] = ["cmd delete", "cmd shift delete", "cmd option delete"]
+// Shift+Delete skips the Recycle Bin.
+const PC_DELETE_COMBOS: [str; 1] = ["shift forwarddelete"]
+// Quitting or closing can lose work, so these ask even with confirmations off.
+const CLOSE_COMBOS: [str; 2] = ["cmd q", "cmd w"]
+const PC_CLOSE_COMBOS: [str; 4] = ["option f4", "control f4", "control w", "control q"]
+const SEND_COMBOS: [str; 2] = ["cmd return", "cmd shift d"]
+const PC_SEND_COMBOS: [str; 2] = ["control return", "option s"]
+// Win+R opens the Run box, Win+L locks the PC.
+const WINDOWS_SYSTEM_COMBOS: [str; 2] = ["cmd r", "cmd l"]
+// Navigation, clipboard and view: these cannot send, delete or buy.
+const SAFE_COMBOS: [str; 19] = [
+    "cmd l", "cmd t", "cmd f", "cmd c", "cmd a", "cmd z", "cmd space", "cmd tab", "cmd shift t",
+    "cmd r", "cmd [", "cmd ]", "cmd =", "cmd +", "cmd -", "shift tab", "cmd shift tab",
+    "control tab", "control shift tab",
+]
+const PC_SAFE_COMBOS: [str; 15] = [
+    "control l", "control t", "control f", "control c", "control a", "control z", "control r",
+    "control tab", "control =", "control +", "control -", "shift tab", "option tab",
+    "control shift tab", "control shift t",
+]
+/// Space and Return press whatever has the focus.
+const FOCUS_KEYS: [str; 2] = ["return", "space"]
+const SAFE_KEYS: [str; 10] = ["up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"]
+const MODIFIER_KEYS: [str; 5] = ["cmd", "control", "option", "shift", "fn"]
+const CHORD_MODIFIERS: [str; 3] = ["cmd", "control", "option"]
+const CHECK_VERBS: [str; 8] = ["click", "double", "drag", "type", "press", "el_press", "el_type", "open"]
+
+const CLOSE_REASON: str = "quits or closes"
+const SYSTEM_REASON: str = "opens Run or locks the PC"
+const SHELL_REASON: str = "dangerous shell text"
+const CHECKS_OFF_REASON: str = "starts another Freefall agent with its checks off"
+const AGENT_REASON: str = "starts another Freefall agent"
+const DEFENDER_REASON: str = "changes Microsoft Defender's protection"
+const ESCAPED_REASON: str = "types text spelled in escape codes"
+const RETURN_REASON: str = "multiline text presses Return"
+
+fn has_key(keys: [str], key: str) -> bool { is_one_of(key, keys) }
+
+/// Add a key to a sorted set.
+fn add_key(mut keys: Vec<str>, key: str) {
+    if has_key(keys, key) { return }
+    keys.push(key.clone())
+    keys.sort()
+}
+
+/// Whether every key of the combination is down.
+fn holds(keys: [str], combo: str) -> bool {
+    for k in std.text.split(combo, " ") {
+        if !has_key(keys, k) { return false }
+    }
+    true
+}
+
+fn holds_any(keys: [str], combos: [str]) -> bool {
+    for c in combos {
+        if holds(keys, c) { return true }
+    }
+    false
+}
+
+/// The keys as a combination, such as `cmd+shift+q`.
+fn named(keys: [str]) -> str {
+    let out: str = ""
+    for k in keys {
+        if !out.is_empty() { out.push("+") }
+        out.push(k)
+    }
+    out
+}
+
+/// A right-hand modifier counts as the modifier.
+fn unside(key: str) -> str {
+    if key.len() > 5 && std.text.starts_with(key, "right") { return key[5..].clone() }
+    key.clone()
+}
+
+/// The key a typed character goes down as.
+fn typed_key(c: u32) -> str {
+    if is_line_break(c) { return "return" }
+    if c == ' ' { return "space" }
+    if c == 9 { return "tab" }
+    let s: str = ""
+    s.push_scalar(c)
+    freefall.py.lower(s)
+}
+
+/// The name the gate gives to a key that a client says is held.
+pub fn reported_name(name: str, windows_keys: bool) -> str {
+    let k = freefall.py.lower(freefall.py.strip(name))
+    if std.text.starts_with(k, "mouse") { return "mouse" }
+    if freefall.lines.normalize_key(k, windows_keys) is .Some(known) { return unside(known) }
+    unside(k)
+}
+
+/// Every held key a client reports. `None` is a report that cannot be read: it counts as every
+/// modifier held.
+pub fn reported_held(names: Option<Vec<str>>, windows_keys: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    match names {
+        .None => { for k in MODIFIER_KEYS { add_key(mut out, k) } }
+        .Some(all) => { for k in all { add_key(mut out, reported_name(k, windows_keys)) } }
+    }
+    out
+}
+
+/// The gate of one session.
+pub struct Gate {
+    pub platform: Platform,
+    /// Whether lines get a risk check. The refusals stay when this is off.
+    pub checks: bool,
+    /// The keys and the mouse button held by lines that ran.
+    pub held: Vec<str>,
+    priv patterns: Patterns,
+}
+
+pub fn Gate.new(platform: Platform) -> Gate fails { BadPattern } {
+    Gate { platform, checks: true, held: [], patterns: Patterns.new()? }
+}
+
+fn Gate.is_pc(g: Gate) -> bool { g.platform != .Macos }
+
+fn Gate.closing(g: Gate, keys: [str]) -> Option<str> {
+    if !holds_any(keys, CLOSE_COMBOS) && !(g.is_pc() && holds_any(keys, PC_CLOSE_COMBOS)) { return .None }
+    .Some("$CLOSE_REASON: ${named(keys)}")
+}
+
+/// What pressing these keys together asks for.
+fn Gate.combo(g: Gate, keys: [str]) -> Option<Verdict> {
+    let names = named(keys)
+    if holds_any(keys, DELETE_COMBOS) || (g.is_pc() && holds_any(keys, PC_DELETE_COMBOS)) {
+        return .Some(verdict(.Confirm, "deletes: $names"))
+    }
+    if g.closing(keys) is .Some(reason) { return .Some(verdict(.Confirm, reason)) }
+    if holds_any(keys, if g.is_pc() { PC_SEND_COMBOS } else { SEND_COMBOS }) {
+        return .Some(verdict(.Confirm, "sends: $names"))
+    }
+    if g.platform == .Windows && holds_any(keys, WINDOWS_SYSTEM_COMBOS) {
+        return .Some(verdict(.Confirm, "$SYSTEM_REASON: $names"))
+    }
+    .None
+}
+
+/// Every key held: by earlier lines (`held`) and by lines that ran.
+fn Gate.held_keys(g: Gate, held: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in held { if unside(k) != "mouse" { add_key(mut out, unside(k)) } }
+    for k in g.held { if unside(k) != "mouse" { add_key(mut out, unside(k)) } }
+    out
+}
+
+/// The keys a `press` or a `hold` puts down, with the keys already held.
+fn Gate.keys_down(g: Gate, line: Line, held: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    if line.verb == "press" {
+        for k in line.keys { add_key(mut out, unside(k)) }
+    } else if line.verb == "hold" && line.key != .Some("mouse") {
+        if line.key is .Some(k) { add_key(mut out, unside(k)) }
+    } else {
+        return out
+    }
+    for k in g.held_keys(held) { add_key(mut out, k) }
+    out
+}
+
+/// Whether the keys going down can make a combination: a modifier held alone does nothing.
+fn fires(line: Line, keys: [str]) -> bool {
+    if keys.len() == 0 { return false }
+    if line.verb == "press" || !line.modifier { return true }
+    for k in keys {
+        if !is_one_of(k, MODIFIER_KEYS) { return true }
+    }
+    false
+}
+
+fn types_text(verb: str) -> bool { verb == "type" || verb == "el_type" }
+
+/// The keys each typed character goes down with, while a modifier is held: `hold cmd` then
+/// `type "q"` is Cmd+Q. Empty when no modifier is held.
+fn Gate.typed_chords(g: Gate, line: Line, held: [str]) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let down = g.held_keys(held)
+    let chord = false
+    for k in CHORD_MODIFIERS { if has_key(down, k) { chord = true } }
+    if !chord { return out }
+    for c in line.text.chars() {
+        let keys = down.clone()
+        add_key(mut keys, typed_key(c))
+        out.push(move keys)
+    }
+    out
+}
+
+/// The rules on a text about to be typed.
+pub fn Gate.check_text(g: Gate, text: str) -> Option<Verdict> {
+    let cs = freefall.py.chars(text)
+    let p = g.patterns
+    let joined = join_continuations(cs)
+    let windows = g.platform == .Windows
+    if p.denies(normalize_for_deny(cs))
+        || (!same(joined, cs) && p.denies(normalize_for_deny(joined)))
+        || (windows && p.windows_denies(cs)) {
+        return .Some(verdict(.Deny, SHELL_REASON))
+    }
+    let agent = p.starts_agent(cs)
+    if agent is .ChecksOff { return .Some(verdict(.Deny, CHECKS_OFF_REASON)) }
+    if windows && p.windows_asks(cs) { return .Some(verdict(.Confirm, DEFENDER_REASON)) }
+    if agent is .Asks { return .Some(verdict(.Confirm, AGENT_REASON)) }
+    if spells_in_escapes(cs) { return .Some(verdict(.Confirm, ESCAPED_REASON)) }
+    .None
+}
+
+/// The rules that hold for every line: refused, always asks, or `None`.
+pub fn Gate.check(g: Gate, line: Line, held: [str]) -> Option<Verdict> {
+    if types_text(line.verb) {
+        if g.check_text(line.text) is .Some(v) { return .Some(v) }
+        for c in line.text.chars() {
+            if is_line_break(c) { return .Some(verdict(.Confirm, RETURN_REASON)) }
+        }
+        let chords = g.typed_chords(line, held)
+        for i in 0..chords.len() {
+            if g.combo(chords[i]) is .Some(v) { return .Some(v) }
+        }
+    }
+    let keys = g.keys_down(line, held)
+    if fires(line, keys) { g.combo(keys) } else { .None }
+}
+
+/// The reason when the line quits an app or closes a window, whatever other rule names it first.
+pub fn Gate.closes(g: Gate, line: Line, held: [str]) -> Option<str> {
+    let keys = g.keys_down(line, held)
+    if fires(line, keys) {
+        if g.closing(keys) is .Some(reason) { return .Some(reason) }
+    }
+    if types_text(line.verb) {
+        let chords = g.typed_chords(line, held)
+        for i in 0..chords.len() {
+            if g.closing(chords[i]) is .Some(reason) { return .Some(reason) }
+        }
+    }
+    .None
+}
+
+/// With confirmations off, a line that would ask runs, except one that quits or closes.
+pub fn Gate.without_confirmations(g: Gate, line: Line, move v: Verdict, held: [str]) -> Verdict {
+    if v.action != .Confirm { return v }
+    if g.closes(line, held) is .Some(reason) { return verdict(.Confirm, reason) }
+    verdict(.Allow, "${v.reason} (confirmations off)")
+}
+
+/// Whether the line needs a risk check.
+pub fn Gate.needs_risk_check(g: Gate, line: Line, held: [str]) -> bool {
+    if !g.checks { return false }
+    let key = line.key.clone() ?? ""
+    match line.verb {
+        "hold" => {
+            // Holding the mouse button is a click, and a held key is a press.
+            if key == "mouse" || is_one_of(key, FOCUS_KEYS) { return true }
+            !line.modifier && !is_one_of(key, SAFE_KEYS)
+        }
+        // A button fires when it is let go.
+        "release" => key == "mouse" || (key == "all" && (has_key(held, "mouse") || has_key(g.held, "mouse"))),
+        "press" => {
+            let keys: Vec<str> = []
+            let safe = true
+            for k in line.keys {
+                if is_one_of(k, FOCUS_KEYS) { return true }
+                if !is_one_of(k, SAFE_KEYS) { safe = false }
+                add_key(mut keys, k)
+            }
+            let known = if g.is_pc() { is_safe_combo(keys, PC_SAFE_COMBOS) } else { is_safe_combo(keys, SAFE_COMBOS) }
+            !safe && !known
+        }
+        _ => is_one_of(line.verb, CHECK_VERBS),
+    }
+}
+
+/// Whether the keys are exactly one of the combinations.
+fn is_safe_combo(keys: [str], combos: [str]) -> bool {
+    for c in combos {
+        let n: u64 = 0
+        for _ in std.text.split(c, " ") { n += 1 }
+        if n == keys.len() && holds(keys, c) { return true }
+    }
+    false
+}
+
+/// Keep track of what a line that ran holds down.
+pub fn Gate.note_ran(mut g: Gate, line: Line) {
+    let key = line.key.clone() ?? ""
+    if key == "" { return }
+    if line.verb == "hold" { add_key(mut g.held, key) }
+    if line.verb == "release" {
+        let left: Vec<str> = []
+        if key != "all" {
+            for k in g.held { if k != key { left.push(k.clone()) } }
+        }
+        g.held = left
+    }
+}

@@ -1,0 +1,168 @@
+/// Freefall's command line. For now it reads what a model would answer and says what Freefall would
+/// do with each line. It never clicks, types or runs anything.
+namespace freefall
+
+const USAGE: str = """
+    freefall check [options]   read commands on standard input, and say for each one whether it
+                               would run, ask first or be refused. Nothing is run.
+
+      --platform NAME   macos, windows or linux (default: this computer)
+      --size WxH        the size of the screen in pixels (default: 1440x900)
+      --json            one JSON object per line
+
+    freefall version
+    """
+
+const VERSION: str = "0.1.0"
+
+@derive(Copy)
+struct Options {
+    platform: freefall.gate.Platform,
+    width: i64 = 1440,
+    height: i64 = 900,
+    json: bool = false,
+}
+
+struct BadUsage {
+    why: str,
+}
+
+/// This computer.
+fn here() -> freefall.gate.Platform {
+    match std.os.target() {
+        .MacOs => .Macos,
+        .Windows => .Windows,
+        _ => .Linux,
+    }
+}
+
+fn read_size(s: str) -> (i64, i64) fails { BadUsage } {
+    let parts: Vec<i64> = []
+    for p in std.text.split(s, "x") { parts.push(std.num.parse_i64(p) ?? 0) }
+    if parts.len() != 2 || parts[0] < 1 || parts[1] < 1 { fail BadUsage { why: "--size takes a width and a height, such as 1440x900" } }
+    (parts[0], parts[1])
+}
+
+/// Read what follows `freefall check`.
+fn read_options(args: [str]) -> Options fails { BadUsage } {
+    let out = Options { platform: here() }
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1] } else { "" }
+        match args[i] {
+            "--json" => out.json = true,
+            "--platform" => {
+                let .Some(p) = freefall.gate.Platform.parse(value) else {
+                    fail BadUsage { why: "--platform takes macos, windows or linux" }
+                }
+                out.platform = p
+                i += 1
+            }
+            "--size" => {
+                let (w, h) = read_size(value)?
+                out.width = w
+                out.height = h
+                i += 1
+            }
+            _ => fail BadUsage { why: "unknown option: ${args[i]}" },
+        }
+        i += 1
+    }
+    out
+}
+
+/// What Freefall would do with one parsed line.
+struct Answer {
+    /// `run`, `score`, `ask`, `refuse` or `invalid`.
+    outcome: str,
+    line: str,
+    reason: str,
+}
+
+fn judge(mut g: freefall.gate.Gate, p: freefall.lines.Parsed) -> Answer {
+    match p {
+        .Rejected(r) => Answer { outcome: "invalid", line: r.raw.clone(), reason: r.reason.clone() },
+        .Command(c) => {
+            let line = freefall.gate.Line.of(c)
+            if g.check(line, []) is .Some(v) {
+                let refused = v.action == .Deny
+                if !refused { g.note_ran(line) }
+                return Answer { outcome: if refused { "refuse" } else { "ask" }, line: c.raw.clone(), reason: v.reason.clone() }
+            }
+            let risky = g.needs_risk_check(line, [])
+            g.note_ran(line)
+            Answer {
+                outcome: if risky { "score" } else { "run" },
+                line: c.raw.clone(),
+                reason: if risky { "a model scores its risk first" } else { "" },
+            }
+        }
+    }
+}
+
+fn Answer.shown(a: Answer, json: bool) -> str {
+    if json {
+        let o = std.json.object()
+        o.push("outcome", .Str(a.outcome.clone()))
+        o.push("line", .Str(a.line.clone()))
+        o.push("reason", .Str(a.reason.clone()))
+        return "${std.json.ObjectBuilder.finish(move o).encode()}\n"
+    }
+    let pad: str = ""
+    for _ in a.outcome.len()..8 { pad.push(" ") }
+    // A line may hold anything the model wrote: control characters are shown, not sent.
+    let line = if freefall.py.is_printable(a.line) { a.line.clone() } else { freefall.py.repr(a.line) }
+    if a.reason.is_empty() { "${a.outcome}$pad$line\n" } else { "${a.outcome}$pad$line\n        ${a.reason}\n" }
+}
+
+fn check(o: Options) needs { std.sys.Stdio } fails { std.sys.IoError, freefall.gate.BadPattern, freefall.lines.NoFrameSize } {
+    let g = freefall.gate.Gate.new(o.platform)?
+    let bounds = freefall.lines.Bounds { width: .Some(o.width), height: .Some(o.height) }
+    let parser = freefall.lines.LineParser.new(bounds, .Pixels, .None, o.platform == .Windows)?
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    // Answer each line as soon as it ends, so that this also works from a keyboard.
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        let end = input.len()
+        while end > from && input.byte(end - 1) != 10 { end -= 1 }
+        answer(mut g, parser.feed(std.text.from_utf8_lossy(input.view_of()[from..end])), o.json)?
+        from = end
+    }
+    answer(mut g, parser.feed(std.text.from_utf8_lossy(input.view_of()[from..])), o.json)?
+    answer(mut g, parser.flush(), o.json)?
+    let ignored = parser.prose.len()
+    if ignored > 0 { std.sys.Stdio.eprintln("$ignored line(s) ignored: not commands") }
+}
+
+fn answer(mut g: freefall.gate.Gate, parsed: Vec<freefall.lines.Parsed>, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for p in parsed { std.sys.Stdio.write_out(judge(mut g, p).shown(json))? }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args: Vec<str> = []
+    let i: u64 = 0
+    while std.sys.Env.arg(i) is .Some(a) {
+        args.push(a)
+        i += 1
+    }
+    let command = if args.len() > 0 { args[0].clone() } else { "" }
+    try {
+        match command {
+            "check" => check(read_options(args.view_of()[1..])?)?,
+            "version" | "--version" => std.sys.Stdio.write_out("freefall $VERSION\n")?,
+            "" | "help" | "--help" => std.sys.Stdio.write_out("$USAGE\n")?,
+            _ => fail BadUsage { why: "unknown command: $command" },
+        }
+        0
+    } catch {
+        BadUsage { why } => failed(why, 2),
+        std.sys.IoError { .. } => failed("cannot read or write", 1),
+        freefall.gate.BadPattern { why } => failed("the safety rules did not load, so nothing is checked: $why", 1),
+        freefall.lines.NoFrameSize {} => failed("the screen has no size", 1),
+    }
+}
+
+fn failed(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("freefall: $why")
+    code
+}

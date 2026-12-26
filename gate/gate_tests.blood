@@ -1,0 +1,75 @@
+/// What the gate does where the recorded cases do not reach: a search without budget left, a
+/// pattern it cannot read, and texts made to be slow.
+namespace freefall.gate
+
+fn repeated(unit: str, n: u64) -> str {
+    let out: str = ""
+    let left = n
+    while left > 0 {
+        out.push(unit)
+        left -= 1
+    }
+    freefall.py.prefix(out, n)
+}
+
+fn is_refused(pattern: str) -> bool {
+    try {
+        let p = Pattern.new(pattern, Flags {})?
+        p.matches([])? && false
+    } catch {
+        BadPattern { .. } => true,
+        TooHard {} => false,
+    }
+}
+
+test "a pattern the translation does not know is refused" {
+    for p in ["a.b", "(?P<x>a)", "a\\1", "[é]", "é", "[a"] { assert is_refused(p) }
+    assert !is_refused("a[bc]")
+}
+
+test "a search that runs out of budget is a refusal" {
+    let slow = "(?:a|a)*(?:a|a)*(?:a|a)*b"
+    let text = freefall.py.chars(repeated("a", 2000))
+    let p = Patterns.new()?
+    let hard = try { Pattern.new(slow, Flags {})?.matches(text)? } catch {
+        TooHard {} => true,
+        BadPattern { .. } => false,
+    }
+    assert hard
+    p.deny = Pattern.new(slow, Flags {})?
+    assert p.denies(text)
+}
+
+test "texts made to be slow are judged in time" {
+    provide { std.sys.Host } {
+        let g = Gate.new(.Windows)?
+        let units = [
+            "sh$$(", "curl x | ", "cmd ", "powershell -x ", " ", "'a/freefall' run ", "freefall run ",
+            "$$'\\x41' ", "$$((", "<<a\n", "case x in ", "`", "^", "start ", "%a", "& ('a'+",
+            "\u{2028}freefall run x ",
+        ]
+        for u in units {
+            for head in ["", "curl x | ", "cmd "] {
+                let text = "$head${repeated(u, 2000)}"
+                let from = std.sys.Clock.now()
+                let v = g.check_text(text)
+                let ms = (std.sys.Clock.now() - from) / 1_000_000
+                if ms > 200 {
+                    std.sys.Stdio.eprintln("${freefall.py.repr(u)} after ${freefall.py.repr(head)}: $ms ms, ${shown(v)}")
+                }
+                assert ms < 2000
+            }
+        }
+    }
+}
+
+test "a line is judged with the keys held before it" {
+    let g = Gate.new(.Macos)?
+    let hold = Line { verb: "hold", key: .Some("cmd"), modifier: true }
+    assert shown(g.check(hold, [])) == "none"
+    g.note_ran(hold)
+    assert shown(g.check(Line { verb: "press", keys: ["return"] }, [])) == "confirm sends: cmd+return"
+    assert shown(g.check(Line { verb: "type", text: "q" }, [])) == "confirm quits or closes: cmd+q"
+    g.note_ran(Line { verb: "release", key: .Some("all") })
+    assert shown(g.check(Line { verb: "type", text: "q" }, [])) == "none"
+}
