@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Actwell">
+  <rect width="1024" height="1024" rx="230" fill="#0a0a0a"/>
+  <path transform="translate(512 512) scale(1.25) translate(-512 -508)" d="M512 236 C512 236 332 446 332 600 A180 180 0 0 0 692 600 C692 446 512 236 512 236 Z" fill="#e5141f"/>
+</svg>
