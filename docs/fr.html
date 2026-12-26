@@ -2,12 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Actwell : une fois avec l'IA</title>
-<meta name="claude:search" content="Site de présentation d'Actwell, une app gratuite et open source où une IA utilise la souris et le clavier, puis garde la tâche pour la refaire sans IA. Page d'accueil avec dessin animé, règles de sécurité, téléchargements Mac, Windows et Linux, et questions.">
+<title>Actwell, ton assistant</title>
+<meta name="claude:search" content="Site de présentation d'Actwell, un assistant gratuit et open source qui utilise la souris et le clavier à partir d'une demande parlée ou écrite, puis peut refaire la tâche sans IA. Page blanche avec un dessin en colonnes, la voix, la sécurité, les téléchargements Mac, Windows et Linux, et des questions.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Dis à ton ordinateur ce que tu veux, avec tes mots. Actwell le fait à la souris et au clavier, puis le refait sans IA. Gratuit et open source, pour Mac, Windows et Linux.">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="Dis à ton ordinateur ce qu'il te faut. Actwell le fait à la souris et au clavier, et peut le refaire sans IA. Gratuit et open source, pour Mac, Windows et Linux.">
 <meta property="og:title" content="Actwell">
-<meta property="og:description" content="Une fois avec l'IA. Ensuite, sans elle.">
+<meta property="og:description" content="L'assistant qui utilise ton ordinateur pour toi.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://h1dr0gene.github.io/freefall-in-blood/img/card-fr.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -19,61 +20,59 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top"><div class="in">
-<nav aria-label="Principal">
-<a class="name" href="#top"><img src="img/actwell.svg" width="40" height="40" alt="">Actwell</a>
+<nav aria-label="Principal"><div class="in">
+<a class="name" href="#top"><img src="img/actwell.svg" width="32" height="32" alt="">Actwell</a>
+<a class="page" href="#voice">La voix</a>
 <a class="page" href="#how">Comment ça marche</a>
 <a class="page" href="#safety">Sécurité</a>
 <a class="page" href="#today">Où ça en est</a>
 <a href="https://github.com/h1dr0gene/freefall-in-blood">GitHub</a>
 <a href="index.html" hreflang="en" lang="en">English</a>
-</nav>
-<div class="hero" id="top">
+</div></nav>
+<header class="hero" id="top"><div class="in">
 <div class="say">
-<h1><span>Une fois avec l'IA.</span> <span>Ensuite, sans elle.</span></h1>
-<p>Dis à Actwell ce que tu veux, avec tes mots. Une IA regarde ton écran et utilise la souris et le clavier pour toi. Ensuite, garde la tâche et relance-la sans aucune IA.</p>
+<h1>L'assistant qui utilise ton ordinateur pour toi</h1>
+<p>Dis à Actwell ce qu'il te faut, à la voix ou par écrit. Il utilise la souris et le clavier, demande avant d'agir, et peut refaire la même tâche sans IA.</p>
 <div class="go"><a class="btn" id="main-download" href="#download" data-for="Installer sur *">Installer Actwell</a><a href="#download">Mac, Windows et Linux</a></div>
-<p class="small">Gratuit et open source. C'est une première version de test : <a href="#today">voir où ça en est</a>.</p>
+<p class="small">Gratuit et open source. Première version de test, et la voix arrive dans la prochaine : <a href="#today">voir où ça en est</a>.</p>
 </div>
-<figure class="stage play" id="stage">
-<div class="modes"><button type="button" id="mode-ai" aria-pressed="true">La première fois, avec l'IA</button><button type="button" id="mode-replay" aria-pressed="false">Ensuite, sans IA</button></div>
-<svg viewBox="0 0 680 470" role="img" aria-label="Dessin : un pointeur ouvre une app de notes et écrit la liste du lundi, et chaque étape est gardée dans une liste.">
-<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4b1f63"/><stop offset="1" stop-color="#d6476a"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd08a"/><stop offset="1" stop-color="#ff7d4d"/></linearGradient></defs>
-<rect width="680" height="470" fill="url(#sky)"/>
-<circle cx="560" cy="250" r="92" fill="url(#sun)"/>
-<path d="M0 330C120 250 220 300 330 320S560 250 680 300V470H0Z" fill="#8d2f63"/>
-<path d="M0 385C150 320 260 390 400 370S600 330 680 365V470H0Z" fill="#5c2154"/>
-<path d="M0 430C200 390 330 440 480 420S640 405 680 415V470H0Z" fill="#371540"/>
-<path d="M56 404C58 365 110 375 128 326" fill="none" stroke="#ff6a33" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round" opacity=".9"/>
-<g class="note"><rect x="66" y="52" width="350" height="290" rx="14" fill="#1f0b2a" opacity=".35"/><rect x="58" y="42" width="350" height="290" rx="14" fill="#fffaf5"/><path d="M58 56a14 14 0 0 1 14-14h322a14 14 0 0 1 14 14v26H58Z" fill="#f3e1d6"/><circle cx="80" cy="62" r="5.5" fill="#d9b9a8"/><circle cx="98" cy="62" r="5.5" fill="#d9b9a8"/><circle cx="116" cy="62" r="5.5" fill="#d9b9a8"/>
-<text x="84" y="128" font-size="27" font-weight="800" fill="#2a1238">Ma liste du lundi</text></g>
-<g font-size="20" fill="#2a1238"><g class="l1"><rect x="85" y="158" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="174">Préparer la semaine</text></g>
-<g class="l2"><rect x="85" y="200" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="216">Répondre aux clients</text></g>
-<g class="l3"><rect x="85" y="242" width="18" height="18" rx="4" fill="none" stroke="#ff6a33" stroke-width="3"/><text x="118" y="258">Envoyer les factures</text></g></g>
-<rect x="448" y="42" width="206" height="210" rx="14" fill="#2a1238"/>
-<text x="468" y="75" font-size="17" font-weight="700" fill="#fff">Étapes</text>
-<g class="on"><rect x="566" y="58" width="70" height="25" rx="12.5" fill="#ff6a33"/><text x="601" y="76" font-size="14.5" font-weight="750" text-anchor="middle" fill="#2a1238">avec IA</text></g>
-<g class="off"><rect x="566" y="58" width="70" height="25" rx="12.5" fill="none" stroke="#c9b2d4" stroke-width="1.5"/><text x="601" y="76" font-size="14.5" font-weight="650" text-anchor="middle" fill="#e8dbee">sans IA</text></g>
-<g font-size="16.5" fill="#fff"><g class="k1"><path d="m469 113 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="119">Ouvrir les notes</text></g><g class="k2"><path d="m469 153 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="159">Créer une note</text></g><g class="k3"><path d="m469 193 5 5 9-11" fill="none" stroke="#ffb08e" stroke-width="3"/><text x="494" y="199">Écrire la liste</text></g></g>
-<rect x="24" y="398" width="250" height="56" rx="16" fill="#fff" opacity=".22"/><rect x="38" y="408" width="36" height="36" rx="9" fill="#ffd08a"/><path d="M47 419h18M47 426h18M47 433h11" stroke="#8a4a12" stroke-width="3"/><rect x="86" y="408" width="36" height="36" rx="9" fill="#f7a6b8"/><circle cx="104" cy="426" r="9" fill="#8d2f63"/><rect x="134" y="408" width="36" height="36" rx="9" fill="#fffaf5"/><path d="m140 418 12 10 12-10" fill="none" stroke="#5c2154" stroke-width="3"/><rect x="182" y="408" width="36" height="36" rx="9" fill="#c98be0"/><path d="M192 436v-9m8 9v-18m8 18v-13" stroke="#371540" stroke-width="4"/><rect x="230" y="408" width="30" height="36" rx="9" fill="#ff6a33"/>
-<g class="cur"><path d="M322 244l44 17-19 8-8 19Z" fill="#ff6a33" stroke="#2a1238" stroke-width="3.5" stroke-linejoin="round"/></g>
-</svg>
-<figcaption>Un dessin de l'idée, pas un enregistrement de l'app.</figcaption>
+<figure class="stage" id="stage">
+<div class="board" role="img" aria-label="Dessin en trois colonnes : tu dis ta demande, l'assistant travaille et demande avant d'envoyer, puis la tâche est gardée et peut se refaire sans IA.">
+<div class="col"><h2>Tu parles</h2>
+<div class="card voice c1"><span class="mic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></span><span class="wave" aria-hidden="true"><i style="height:18%"></i><i style="height:34%"></i><i style="height:62%"></i><i style="height:40%"></i><i style="height:78%"></i><i style="height:100%"></i><i style="height:56%"></i><i style="height:84%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:92%"></i><i style="height:60%"></i><i style="height:36%"></i><i style="height:72%"></i><i style="height:50%"></i><i style="height:88%"></i><i style="height:64%"></i><i style="height:30%"></i><i style="height:54%"></i><i style="height:38%"></i><i style="height:20%"></i></span><b>« Écris à Léa que la réunion passe à 15 h. »</b></div>
+<div class="card c2"><span class="t">Ensuite</span>Écris ma liste du lundi</div></div>
+<div class="col"><h2>L'assistant travaille</h2>
+<div class="card row c3"><svg class="ok" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.200 3.200L13 4.800"/></svg>Ouvrir les mails</div>
+<div class="card row c4"><svg class="ok" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.200 3.200L13 4.800"/></svg>Écrire à Léa</div>
+<div class="card ask c5"><b>Envoyer ce message ?</b><p>« Bonjour Léa, la réunion passe à 15 h. »</p><span class="yes">Autoriser</span><span class="no">Non</span></div></div>
+<div class="col"><h2>Gardé pour la suite</h2>
+<div class="card c6"><b>Ouvrir mes notes</b><span class="t">Mêmes gestes, sans IA</span><span class="yes">Lancer</span></div>
+<div class="card c7"><b>Trier les factures du mois</b><span class="t">Recette que l'IA suit</span><span class="yes">Lancer</span></div></div>
+</div>
+<figcaption>Un dessin de l'idée, pas l'écran de l'app.</figcaption>
 </figure>
-</div>
 </div></header>
 
 <main>
+<section class="band" id="voice"><div class="in talk">
+<div><span class="tag">Dans la prochaine version de test</span><h2>Dis-le, tout simplement</h2><p class="lead">Clique sur le micro et parle comme à quelqu'un. Rien ne démarre avant que tu aies relu les mots et cliqué sur Lancer.</p></div>
+<ul class="facts">
+<li><h3>Ta voix reste chez toi</h3><p>Ton ordinateur la transforme en texte tout seul. Seul le texte part vers l'IA choisie, et aucun son n'est gardé.</p></li>
+<li><h3>Il comprend ta langue</h3><p>25 langues européennes, reconnues sans réglage. Le français et l'anglais en font partie.</p></li>
+<li><h3>Un seul téléchargement</h3><p>Environ 490 Mo la première fois que tu utilises le micro. Rien à payer, aucun compte à ouvrir.</p></li>
+</ul>
+</div></section>
+
 <section class="band" id="how"><div class="in">
-<div class="head"><h2>Demande, regarde, garde</h2><p class="soft">Pas besoin de coder. Tu écris ce que tu veux, comme à un collègue.</p></div>
+<div class="head"><h2>Un assistant qui demande d'abord</h2><p class="soft">Voici de vraies images de l'app, dans sa version de test.</p></div>
 <ol class="steps">
-<li><div class="shot"><ul class="asks"><li>« Ouvre mes notes et écris ma liste du lundi. »</li><li>« Mets les factures du mois dans un dossier. »</li></ul></div><h3>Demande avec tes mots</h3><p>Connecte l'IA de ton choix, écris une tâche, clique sur Lancer. Voici des exemples de demandes.</p></li>
-<li><div class="shot"><img src="img/ask-click.png" width="340" height="143" alt="L'app demande « Allow this action? » avant un clic, avec les boutons Allow, No et Stop."></div><h3>Regarde-la faire</h3><p>Elle demande avant chaque clic et chaque texte, et te montre l'endroit. Échap arrête tout.</p></li>
-<li><div class="shot cut"><img src="img/keep.png" width="660" height="245" alt="La fin d'une tâche dans l'app, avec la question « Automate this session? »"></div><h3>Garde la tâche</h3><p>À la fin, donne-lui un nom. La prochaine fois, clique sur Lancer pour la refaire.</p></li>
+<li><div class="shot"><img src="img/ask-click.png" width="340" height="143" alt="L'app demande « Allow this action? » avant un clic, avec les boutons Allow, No et Stop."></div><h3>Regarde-le faire</h3><p>Il demande avant chaque clic et chaque texte, et te montre l'endroit.</p></li>
+<li><div class="shot cut"><img src="img/keep.png" width="660" height="245" alt="La fin d'une tâche dans l'app, avec la question « Automate this session? »"></div><h3>Garde la tâche</h3><p>À la fin, donne-lui un nom si tu en auras encore besoin.</p></li>
+<li><div class="shot cut"><img src="img/automations.png" width="680" height="265" alt="L'onglet Automations avec deux tâches gardées, chacune avec les boutons Launch, Open et Delete."></div><h3>Relance-la</h3><p>Tes tâches t'attendent dans une liste. Clique sur Lancer pour en refaire une.</p></li>
 </ol>
 </div></section>
 
-<section class="band" style="padding-top:0"><div class="in">
+<section class="band"><div class="in">
 <div class="head"><h2>Deux façons de garder une tâche</h2><p class="soft">Actwell en conseille une à la fin de chaque tâche. Tu choisis.</p></div>
 <div class="two">
 <div><h3>Les mêmes gestes, sans IA</h3><p>Elle refait exactement ce qui a été fait. Elle ne regarde pas l'écran, donc les fenêtres doivent être au même endroit.</p>
@@ -81,12 +80,11 @@
 <div><h3>Une recette que l'IA suit</h3><p>Elle garde le but et les étapes en mots. L'IA les relit et regarde l'écran en avançant.</p>
 <dl><div><dt>Utilise une IA</dt><dd>Oui, à chaque fois</dd></div><div><dt>Si une fenêtre a bougé</dt><dd>Elle peut s'adapter</dd></div><div><dt>Idéal pour</dt><dd>Les tâches où l'écran change</dd></div></dl></div>
 </div>
-<div class="wide"><img src="img/automations.png" width="680" height="265" alt="L'onglet Automations avec deux tâches gardées, chacune avec les boutons Launch, Open et Delete."></div>
 </div></section>
 
 <section class="band safe" id="safety"><div class="in">
-<div><h2>C'est toi qui décides</h2>
-<figure><img src="img/ask-danger.png" width="340" height="120" alt="L'app prévient « quits or closes: cmd+q » et attend Allow ou No."><figcaption>La vraie app sur Mac, qui demande avant de fermer quelque chose.</figcaption></figure></div>
+<div class="lefty"><h2>C'est toi qui décides</h2>
+<figure><img src="img/ask-danger.png" width="340" height="120" alt="L'app prévient « quits or closes: cmd+q » et attend Allow ou No."><figcaption>La vraie app sur Mac, qui demande avant de fermer quelque chose.</figcaption></figure></div>
 <ul>
 <li><h3>Les actions risquées demandent toujours</h3><p>Envoyer, supprimer et fermer demandent ton accord, même dans une tâche gardée. Les commandes connues comme dangereuses sont refusées.</p></li>
 <li><h3>Échap arrête tout</h3><p>Plus de clic, plus de frappe, et aucune touche ne reste enfoncée.</p></li>
@@ -95,12 +93,12 @@
 </ul>
 </div></section>
 
-<section class="band now" id="today"><div class="in">
+<section class="band" id="today"><div class="in">
 <div class="head"><h2>Où ça en est</h2><p>Au 26 décembre 2026. C'est une version de test, alors voici l'état exact.</p></div>
-<div class="cols">
-<div><h3>Testé sur Mac, Windows et Linux</h3><ul><li>Voir l'écran, cliquer et écrire</li><li>Demander avant, et arrêter avec Échap</li><li>Garder une tâche et la relancer</li></ul></div>
-<div><h3>Écrit, pas encore essayé en vrai</h3><ul><li>Une tâche entière avec une vraie IA : pour l'instant, les tests en utilisent une fausse</li><li>Ton abonnement ChatGPT, Ollama, OpenAI et OpenRouter</li></ul></div>
-<div><h3>En cours</h3><ul><li>Un premier lancement bien plus simple</li><li>Claude, Gemini et d'autres IA</li><li>Lui parler au lieu d'écrire</li></ul></div>
+<div class="board">
+<div class="col"><h3>En cours</h3><div class="card">La voix : écrite, en cours de vérification</div><div class="card">Un premier lancement bien plus simple</div><div class="card">Claude, Gemini et d'autres IA</div></div>
+<div class="col"><h3>Écrit, pas encore essayé en vrai</h3><div class="card">Une tâche entière avec une vraie IA. Pour l'instant, les tests en utilisent une fausse.</div><div class="card">Ton abonnement ChatGPT, Ollama, OpenAI et OpenRouter</div></div>
+<div class="col"><h3>Testé sur Mac, Windows et Linux</h3><div class="card">Voir l'écran, cliquer et écrire</div><div class="card">Demander avant, et arrêter avec Échap</div><div class="card">Garder une tâche et la relancer</div></div>
 </div>
 </div></section>
 
@@ -109,19 +107,19 @@
 <div class="cols">
 <div class="sys" id="mac"><h3>Mac</h3><p class="soft">Puce Apple (M1 ou plus récent), macOS 15 ou plus</p><a class="btn" data-app="Mac" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Télécharger pour Mac</a><ol><li>Ouvre le fichier et glisse l'app dans Applications.</li><li>Ouvre-la. Quand macOS refuse, clique sur Terminé.</li><li>Dans Réglages Système, Confidentialité et sécurité, clique sur Ouvrir quand même.</li><li>Accepte les deux droits demandés, puis quitte l'app et rouvre-la.</li></ol></div>
 <div class="sys" id="windows"><h3>Windows</h3><p class="soft">Windows 10 ou 11</p><a class="btn" data-app="Windows" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Télécharger pour Windows</a><ol><li>Fais un clic droit sur le fichier, puis Extraire tout.</li><li>Ouvre l'app dans le nouveau dossier.</li><li>Si Windows te prévient, clique sur Informations complémentaires, puis Exécuter quand même.</li></ol></div>
-<div class="sys" id="linux"><h3>Linux</h3><p class="soft">Ubuntu 24.04, Debian 13 ou plus récent, Intel ou AMD, session X11</p><a class="btn" data-app="Linux" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Télécharger pour Linux</a><ol><li>Extrais le fichier.</li><li>Lance <code>install.sh</code> pour l'ajouter au menu des applications.</li><li>Sur Ubuntu, choisis « Ubuntu sur Xorg » à la connexion.</li></ol></div>
+<div class="sys" id="linux"><h3>Linux</h3><p class="soft">Ubuntu 24.04, Debian 13 ou plus récent, Intel ou AMD, session X11</p><a class="btn" data-app="Linux" href="https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview">Télécharger pour Linux</a><ol><li>Extrais le fichier.</li><li>Lance <code>install.sh</code> pour l'ajouter au menu des applications.</li><li>Sur Ubuntu, choisis « Ubuntu sur Xorg » à la connexion.</li></ol></div>
 </div>
 <p class="after">Ensuite, connecte une IA dans les Réglages. Pour l'instant, l'abonnement ChatGPT demande aussi un petit outil appelé Codex. Le <a href="https://github.com/h1dr0gene/freefall-in-blood/blob/reecriture-coeur/INSTALL.md">guide d'installation</a> l'explique.</p>
 </div></section>
 
-<section class="band" style="padding-top:0"><div class="in faq">
-<h2>Questions</h2>
+<section class="band"><div class="in faq">
+<div class="head"><h2>Questions</h2></div>
 <div>
-<details open><summary>C'est gratuit ?</summary><p>Oui. Actwell est gratuit et son code est ouvert. L'IA que tu connectes peut être payante : un abonnement ou une clé est facturé par son fournisseur. Ollama est gratuit et tourne sur ton ordinateur. Une tâche refaite sans IA n'utilise rien de tout ça.</p></details>
-<details><summary>Quelle IA connecter ?</summary><p>Ton abonnement ChatGPT si tu en as un, ou Ollama pour tout garder sur ton ordinateur, avec un modèle qui lit les images. Tu peux aussi utiliser une clé OpenAI ou OpenRouter. Avec une clé, fixe une petite limite de dépenses : la partie de l'app qui protège cette connexion est récente et aucun expert extérieur ne l'a vérifiée.</p></details>
-<details><summary>Que contient une tâche gardée ?</summary><p>Les étapes, et tout ce qui a été tapé. Elle reste sur ton ordinateur. Relis-la avant de la partager, et ne garde jamais une tâche où un mot de passe a été tapé.</p></details>
-<details><summary>D'où vient le projet ?</summary><p>Actwell est une réécriture de <a href="https://github.com/walidboulanouar/freefall">Freefall</a>, un projet open source. Son cœur est écrit en <a href="https://github.com/anomalyco/blood">Blood</a>, un nouveau langage de programmation. Les fenêtres sont en Swift sur Mac et en Python sur Windows et Linux.</p></details>
-<details><summary>Quelque chose ne va pas. Où le dire ?</summary><p>Écris-le sur la <a href="https://github.com/h1dr0gene/freefall-in-blood/issues">page des problèmes sur GitHub</a>, avec ton système et ce que tu as demandé. Tout le monde peut lire cette page, donc n'y mets rien de privé.</p></details>
+<details open><summary>C'est gratuit ?</summary><p>Oui. Actwell est gratuit et son code est ouvert. L'IA que tu connectes peut être payante : un abonnement ou une clé est facturé par son fournisseur. Ollama est gratuit et tourne sur ton ordinateur. Une tâche refaite sans IA n'utilise rien de tout ça.</p></details>
+<details><summary>Quelle IA connecter ?</summary><p>Ton abonnement ChatGPT si tu en as un, ou Ollama pour tout garder sur ton ordinateur, avec un modèle qui lit les images. Tu peux aussi utiliser une clé OpenAI ou OpenRouter. Avec une clé, fixe une petite limite de dépenses : la partie de l'app qui protège cette connexion est récente et aucun expert extérieur ne l'a vérifiée.</p></details>
+<details><summary>Que contient une tâche gardée ?</summary><p>Les étapes, et tout ce qui a été tapé. Elle reste sur ton ordinateur. Relis-la avant de la partager, et ne garde jamais une tâche où un mot de passe a été tapé.</p></details>
+<details><summary>D'où vient le projet ?</summary><p>Actwell est une réécriture de <a href="https://github.com/walidboulanouar/freefall">Freefall</a>, un projet open source. Son cœur est écrit en <a href="https://github.com/anomalyco/blood">Blood</a>, un nouveau langage de programmation. Les fenêtres sont en Swift sur Mac et en Python sur Windows et Linux.</p></details>
+<details><summary>Quelque chose ne va pas. Où le dire ?</summary><p>Écris-le sur la <a href="https://github.com/h1dr0gene/freefall-in-blood/issues">page des problèmes sur GitHub</a>, avec ton système et ce que tu as demandé. Tout le monde peut lire cette page, donc n'y mets rien de privé.</p></details>
 </div>
 </div></section>
 </main>
