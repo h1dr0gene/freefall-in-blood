@@ -18,7 +18,7 @@ test "every MCP server must have a name that can be turned off" {
     assert server_names(r#"[{"name":"demo"},{"name":"a-b_2"}]"#)?.len() == 2
     for bad in ["", "{}", r#"[{"x":1}]"#, r#"[{"name":"a.b"}]"#, r#"[{"name":"a=true"}]"#] {
         let refused = false
-        let _ = server_names(bad) catch { NoAnswer { .. } => { refused = true; ["x"] } }
+        try { let _ = server_names(bad)? } catch { NoAnswer { .. } => refused = true }
         assert refused
     }
 }

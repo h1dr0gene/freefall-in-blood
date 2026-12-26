@@ -1,0 +1,34 @@
+name: tests
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  BLOOD_VERSION: 0.0.23
+jobs:
+  blood:
+    name: Blood tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/install_blood.sh
+      - name: Tests
+        run: |
+          blood pkg fetch
+          blood test --release --show-output
+      - name: Build
+        run: blood build --release -o freefall
+      - name: A session and its automations, with a pretend model
+        run: tools/try_session.sh ./freefall
