@@ -34,6 +34,8 @@
 	<string>Deskmarshal takes screenshots during a task and sends them to the model you chose, so that it sees what to do.</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Deskmarshal uses Accessibility to click and type for you, and to stop when you press Esc.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>When you click the microphone, what you say becomes the text of a task. Your voice stays on this Mac.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
 </dict>

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         show()
         follow()
+        if let folder = VoiceTest.folder { VoiceTest.run(runner: runner, window: window, folder: folder) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

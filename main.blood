@@ -27,6 +27,9 @@ const USAGE: str = """
 
     deskmarshal automations       the automations that sessions became (--json: one object per line)
 
+    deskmarshal voice             for an app: whether the speech model is on this computer, as JSON.
+                               `voice hear` prints the text of the recording (see voice/)
+
     deskmarshal version
     """
 
@@ -195,6 +198,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
                 provide { http.DnsLookup, http.tls.Live } { serve() }
             }
             "automations" => list(args.len() > 1 && args[1] == "--json")?,
+            "voice" => voice(args.len() > 1 && args[1] == "hear")?,
             "version" | "--version" => std.sys.Stdio.write_out("deskmarshal $VERSION\n")?,
             "" | "help" | "--help" => std.sys.Stdio.write_out("$USAGE\n")?,
             _ => fail BadUsage { why: "unknown command: $command" },
@@ -209,6 +213,20 @@ pub fn main() -> u8 needs { std.sys.Host } {
         deskmarshal.model.NoAnswer { why } => failed(why, 1),
         deskmarshal.auto.NoAutomation { why } => failed(why, 1),
     }
+}
+
+/// For the microphone button of an app: the state of the speech model, or the text of the recording.
+fn voice(hearing: bool) needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let answer = try {
+        if hearing { json_of([("text", deskmarshal.voice.hear()?)]) } else { deskmarshal.voice.status()? }
+    } catch { deskmarshal.voice.NotHeard { why, detail } => json_of([("why", why.name()), ("detail", detail)]) }
+    std.sys.Stdio.write_out("${answer.encode()}\n")?
+}
+
+fn json_of(pairs: [(str, str)]) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs { o.push(p.0, .Str { value: p.1.clone() }) }
+    std.json.ObjectBuilder.finish(move o)
 }
 
 fn failed(why: str, code: u8) -> u8 needs { std.sys.Stdio } {

@@ -1,0 +1,55 @@
+/// Which recordings are read, and what becomes text.
+namespace deskmarshal.voice
+
+fn wav(rate: u64, channels: u64, seconds_10: u64, loud: u64) -> std.bytes.Bytes {
+    let count = rate * seconds_10 / 10 * channels
+    let b = std.bytes.Bytes.new()
+    b.push_str("RIFF")
+    b.push_u32_le((36 + 2 * count).to_u32())
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(channels.to_u16())
+    b.push_u32_le(rate.to_u32())
+    b.push_u32_le((rate * channels * 2).to_u32())
+    b.push_u16_le((channels * 2).to_u16())
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le((2 * count).to_u32())
+    // One way and the other: a quiet sample below zero is a large number.
+    for i in 0..count { b.push_u16_le((if i % 2 == 0 { loud } else { (65536 - loud) % 65536 }).to_u16()) }
+    b
+}
+
+fn verdict(b: [u8]) -> str {
+    try {
+        check_sound(b)?
+        "fine"
+    } catch { NotHeard { why, .. } => why.name() }
+}
+
+test "a recording that cannot hold a task is refused before it is read" {
+    assert verdict(wav(16_000, 1, 10, 3000)) == "fine"
+    assert verdict(wav(16_000, 1, 10, 0)) == "silent"
+    assert verdict(wav(16_000, 1, 10, 5)) == "silent"
+    assert verdict(wav(16_000, 1, 1, 3000)) == "short"
+    assert verdict(wav(16_000, 1, 1220, 3000)) == "long"
+    assert verdict(wav(44_100, 1, 10, 3000)) == "bad_sound"
+    assert verdict(wav(16_000, 2, 10, 3000)) == "bad_sound"
+    assert verdict([]) == "bad_sound"
+    assert verdict(std.bytes.of_str("RIFF....WAVEdata")) == "bad_sound"
+    let cut = wav(16_000, 1, 10, 3000)
+    assert verdict(cut.view_of()[0..30]) == "bad_sound"
+    assert verdict(cut.view_of()[0..5000]) == "short"
+}
+
+fn words(answer: str) -> str { words_of(answer) catch { NotHeard { why, .. } => "(${why.name()})" } }
+
+test "the answer becomes one plain line" {
+    assert words("{\"lang\": \"\", \"text\": \" Ouvre le bloc-notes.\"}\n") == "Ouvre le bloc-notes."
+    assert words("loading\n{\"text\": \"a\\nb\\u202e  c\\u0007\"}\n") == "a b c"
+    assert words("{\"text\": \"\"}") == "(no_words)"
+    assert words("{\"text\": \" ... \"}") == "(no_words)"
+    assert words("") == "(failed)"
+    assert words("{\"tex") == "(failed)"
+}

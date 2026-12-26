@@ -1,0 +1,115 @@
+/// Voice: what the user says becomes the text of a task, on this computer.
+///
+/// The window records the microphone and writes a file; everything else is decided here: whether the
+/// sound is worth reading, which program and which model read it, and what the text may hold. No sound
+/// leaves the computer. The text is only shown in the task field: the user reads it and starts the
+/// task, which then goes through the same rules as one that was typed.
+namespace deskmarshal.voice
+
+/// What the window must record: 16-bit samples, one channel.
+pub const RATE: u64 = 16_000
+/// Longer than this is not a task, and the model would need too much memory.
+pub const MAX_SECONDS: u64 = 120
+/// Shorter than this is a click by mistake.
+const MIN_MILLISECONDS: u64 = 300
+/// A microphone that works is never this quiet, out of 32768, even in a silent room.
+const FAINT: i64 = 40
+
+/// Why there is no text. The window has a sentence for each name.
+@derive(Copy, Eq)
+pub enum Why {
+    /// The model is not on this computer yet.
+    NoModel,
+    /// Not a recording as `RATE` says.
+    BadSound,
+    Short,
+    Long,
+    /// The microphone gave nothing: off, unplugged or not allowed.
+    Silent,
+    /// There is a sound, but no words.
+    NoWords,
+    /// The program that reads speech is missing or failed.
+    Failed,
+}
+
+pub fn Why.name(w: Why) -> str {
+    match w {
+        .NoModel => "no_model",
+        .BadSound => "bad_sound",
+        .Short => "short",
+        .Long => "long",
+        .Silent => "silent",
+        .NoWords => "no_words",
+        .Failed => "failed",
+    }
+}
+
+pub struct NotHeard { pub why: Why, pub detail: str }
+
+fn not_heard(why: Why) -> NotHeard { NotHeard { why, detail: "" } }
+
+fn little_endian(b: [u8], at: u64, n: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..n { v = v * 256 + b[at + n - 1 - i].to_u64() }
+    v
+}
+
+fn has_name(b: [u8], at: u64, name: str) -> bool {
+    if at + name.len() > b.len() { return false }
+    for i in 0..name.len() { if b[at + i] != name.byte(i) { return false } }
+    true
+}
+
+/// Where the samples of a WAV file are: the first byte and the one after the last.
+fn samples(b: [u8]) -> (u64, u64) fails { NotHeard } {
+    if !has_name(b, 0, "RIFF") || !has_name(b, 8, "WAVE") { fail not_heard(.BadSound) }
+    let at: u64 = 12
+    let format_is_right = false
+    while at + 8 <= b.len() {
+        let size = little_endian(b, at + 4, 4)
+        let start = at + 8
+        if has_name(b, at, "fmt ") && size >= 16 && start + 16 <= b.len() {
+            format_is_right = little_endian(b, start, 2) == 1 && little_endian(b, start + 2, 2) == 1
+                && little_endian(b, start + 4, 4) == RATE && little_endian(b, start + 14, 2) == 16
+        }
+        if has_name(b, at, "data") {
+            if !format_is_right { fail not_heard(.BadSound) }
+            return (start, std.num.min(start + size, b.len()))
+        }
+        // Parts have an even length.
+        at = start + size + size % 2
+    }
+    fail not_heard(.BadSound)
+}
+
+/// Refuse a recording that cannot hold a task, before the slow part.
+pub fn check_sound(b: [u8]) fails { NotHeard } {
+    let (start, end) = samples(b)?
+    let count = (end - start) / 2
+    if count < RATE * MIN_MILLISECONDS / 1000 { fail not_heard(.Short) }
+    if count > RATE * (MAX_SECONDS + 1) { fail not_heard(.Long) }
+    let loudest: i64 = 0
+    for i in 0..count {
+        let v = little_endian(b, start + 2 * i, 2).to_i64()
+        if v > 32767 { v = 65536 - v }
+        if v > loudest { loudest = v }
+    }
+    if loudest < FAINT { fail not_heard(.Silent) }
+}
+
+/// The words of the answer of the speech program: one line, without anything invisible in it.
+pub fn words_of(answer: str) -> str fails { NotHeard } {
+    for line in std.text.split(answer, "\n") {
+        if !std.text.starts_with(line, "{") { continue }
+        let v = std.json.decode<std.json.Value>(line) catch { _ => .Null }
+        let .Some(said) = v.get_view("text") else { continue }
+        let plain: Vec<u32> = []
+        for c in deskmarshal.py.chars(said.to_owned().as_str() ?? "") {
+            if deskmarshal.py.is_space(c) { plain.push(' ') } else if deskmarshal.py.is_printable_char(c) { plain.push(c) }
+        }
+        let text = deskmarshal.py.strip(deskmarshal.py.squash(deskmarshal.py.text(plain)))
+        for c in deskmarshal.py.chars(text) { if deskmarshal.py.is_word(c) { return text } }
+        fail not_heard(.NoWords)
+    }
+    fail NotHeard { why: .Failed, detail: "the speech program gave no answer" }
+}

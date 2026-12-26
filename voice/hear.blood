@@ -1,0 +1,94 @@
+/// The model that reads speech, and the program that runs it (sherpa-onnx, beside this one).
+namespace deskmarshal.voice
+
+/// NVIDIA's Parakeet v3, for 25 European languages, which it tells apart by itself. License: CC BY 4.0.
+const NAME: str = "parakeet-v3"
+const URL: str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
+const BYTES: i64 = 488_140_948
+const SHA256: str = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"
+
+/// The files of the model that are used, with their sizes. The window checks the whole download
+/// before it unpacks it, and gives the folder its name last.
+const FILES: [(str, u64); 5] = [
+    ("encoder.int8.onnx", 42_455_691), ("encoder.int8.weights", 610_897_920), ("decoder.int8.onnx", 11_845_274),
+    ("joiner.int8.onnx", 6_355_277), ("tokens.txt", 93_939),
+]
+
+/// The file that the window writes. It is removed as soon as it was read.
+const RECORDING: str = "recording.wav"
+const SECONDS: u64 = 1_000_000_000
+
+fn root() -> str needs { std.sys.Env } fails { NotHeard } {
+    let home = std.sys.home_dir() ?? ""
+    if home.is_empty() { fail NotHeard { why: .Failed, detail: "there is no home folder" } }
+    "$home/.deskmarshal/voice"
+}
+
+fn is_ready(folder: str) -> bool needs { std.sys.Fs } {
+    for f in FILES {
+        let st = std.sys.Fs.stat("$folder/${f.0}") catch { _ => return false }
+        if st.kind != .File || st.len != f.1 { return false }
+    }
+    true
+}
+
+/// What the window needs to know: whether the model is here, and else how to get it.
+pub fn status() -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { NotHeard } {
+    let top = root()?
+    let files: Vec<std.json.Value> = []
+    for f in FILES { files.push(.Str { value: f.0.clone() }) }
+    let o = std.json.object()
+    o.push("ready", .Bool { value: is_ready("$top/$NAME") })
+    o.push("folder", .Str { value: "$top/$NAME" })
+    o.push("recording", .Str { value: "$top/$RECORDING" })
+    o.push("max_seconds", std.json.Value.from_i64(MAX_SECONDS.to_i64()))
+    o.push("url", .Str { value: URL.clone() })
+    o.push("bytes", std.json.Value.from_i64(BYTES))
+    o.push("sha256", .Str { value: SHA256.clone() })
+    o.push("files", .List { items: move files.items })
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// The speech program, in the folder `voice` beside this one.
+fn engine() -> str needs { std.sys.Fs, std.sys.Process } fails { NotHeard } {
+    let me = std.sys.Process.self_path() catch { _ => "" }
+    let end = me.len()
+    while end > 0 && me.byte(end - 1) != '/' && me.byte(end - 1) != '\\' { end -= 1 }
+    let path = "${me[0..end]}voice/sherpa-onnx-offline${if std.os.target() == .Windows { ".exe" } else { "" }}"
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { fail NotHeard { why: .Failed, detail: "$path is missing" } }
+    path
+}
+
+/// The text of the recording, which is removed whatever happens.
+pub fn hear() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NotHeard } {
+    let top = root()?
+    let recording = "$top/$RECORDING"
+    defer { std.sys.Fs.remove(recording) catch { _ => {} } }
+    if !is_ready("$top/$NAME") { fail not_heard(.NoModel) }
+    let size = std.sys.Fs.stat(recording) catch { _ => fail not_heard(.BadSound) }
+    if size.len > RATE * 2 * (MAX_SECONDS + 2) { fail not_heard(.Long) }
+    let sound = std.sys.Fs.read(recording) catch { _ => fail not_heard(.BadSound) }
+    check_sound(sound)?
+    let cmd = std.sys.command(engine()?)
+    // From inside the folder: on Windows, this program cannot read a path with an accent, which the
+    // name of the user may have.
+    std.sys.in_dir(mut cmd, "$top/$NAME")
+    for w in ["--encoder=encoder.int8.onnx", "--decoder=decoder.int8.onnx", "--joiner=joiner.int8.onnx", "--tokens=tokens.txt",
+        "--model-type=nemo_transducer", "--num-threads=4", "../$RECORDING"] { std.sys.arg(mut cmd, w) }
+    // It needs nothing of the environment, which may hold a key.
+    let env: Vec<str> = []
+    if std.sys.Env.var("SYSTEMROOT") is .Some(v) { env.push("SYSTEMROOT=$v") }
+    cmd.env = .Some(env)
+    std.sys.timeout(mut cmd, 90 * SECONDS)
+    let done = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => fail NotHeard { why: .Failed, detail: last_line(output.stderr) },
+        _ => fail NotHeard { why: .Failed, detail: "the speech program did not start, or took more than 90 seconds" },
+    }
+    words_of(done.stdout)?
+}
+
+fn last_line(text: str) -> str {
+    let last: str = ""
+    for line in std.text.split(text, "\n") { if !deskmarshal.py.strip(line).is_empty() { last = deskmarshal.py.strip(line) } }
+    deskmarshal.py.prefix(last, 300)
+}

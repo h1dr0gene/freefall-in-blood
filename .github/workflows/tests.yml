@@ -74,6 +74,20 @@ jobs:
       - name: Try it on this Mac
         timeout-minutes: 5
         run: tools/try_mac_app.sh mac/build/Deskmarshal.app evidence
+      - name: A microphone that only exists here
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          brew install --quiet blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod
+          sleep 5
+          SwitchAudioSource -a
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+          echo "VOICE_TEST_PLAYER=/usr/bin/afplay" >> "$GITHUB_ENV"
+      - name: Try the voice on this Mac
+        timeout-minutes: 10
+        run: tools/try_mac_voice.sh mac/build/Deskmarshal.app evidence/voice
       - name: Seal the evidence
         if: always()
         run: tools/seal_evidence.sh evidence
@@ -107,7 +121,7 @@ jobs:
         run: tools/install_blood.sh
       - name: What the build and the test need
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv binutils xvfb openbox
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv binutils xvfb openbox pulseaudio pulseaudio-utils
       - name: Build the app
         run: desktop/bundle.sh
       - name: Try it on Linux
@@ -122,6 +136,17 @@ jobs:
         run: |
           powershell -Command "Compress-Archive -Path desktop/dist/Deskmarshal -DestinationPath Deskmarshal-Windows.zip"
           tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal.exe
+      - name: Try the voice on Linux, through a microphone that only exists here
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_voice.sh evidence/voice desktop/dist/Deskmarshal/Deskmarshal'
+          grep -q "played into" evidence/voice/report.txt
+      - name: Try the voice on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: tools/try_voice.sh evidence/voice desktop/dist/Deskmarshal/Deskmarshal.exe
       - name: Without a sign-in, the real Codex is found and says so
         run: |
           # Where npm puts it on a user's Windows.

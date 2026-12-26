@@ -1,0 +1,210 @@
+"""`--voice-test FOLDER` checks the microphone button with recorded voices (fixtures/voice, whose folder
+is VOICE_TEST_SOUNDS): a click, the sound, the words in the task field, Esc, and a task that was
+dictated, with the pretend model. It writes `report.txt` and pictures to FOLDER.
+
+With VOICE_TEST_PLAYER, a command that plays a file into the default microphone (see
+tools/try_voice.sh), the sound goes through the real recorder of the system. Without it, a pretend
+microphone gives the file, and the report says so."""
+
+import os
+import shlex
+import subprocess
+import time
+import traceback
+import wave
+from pathlib import Path
+
+from . import voice
+from .selftest import SelfTest
+
+SOUNDS = Path(os.environ.get("VOICE_TEST_SOUNDS", "fixtures/voice"))
+
+
+class PretendMicrophone(voice.Microphone):
+    """Gives a file, as fast as it can."""
+
+    sound_file = ""
+
+    def __init__(self, seconds, on_full):
+        super().__init__(seconds, on_full)
+        if not self.sound_file:
+            raise voice.Trouble("no_mic")
+        with wave.open(str(SOUNDS / self.sound_file)) as w:
+            self.whole = w.readframes(w.getnframes())
+        self.heard(self.whole[:32000])
+
+    def finish(self) -> bytes:
+        return self.whole
+
+    def cancel(self) -> None:
+        self.over.set()
+
+
+class VoiceTest(SelfTest):
+    def button(self):
+        return next(w for w in self.app.task.body.winfo_children()[1].winfo_children() if isinstance(w, voice.VoiceButton))
+
+    def said(self) -> str:
+        return self.app.task.entry.get("1.0", "end-1c")
+
+    def press(self) -> None:
+        b = self.button()
+        self.click(b.winfo_rootx() + b.winfo_width() // 2, b.winfo_rooty() + b.winfo_height() // 2)
+
+    def speak(self, name: str) -> None:
+        if self.player:
+            with wave.open(str(SOUNDS / name)) as w:
+                seconds = w.getnframes() / w.getframerate()
+            playing = subprocess.Popen([*self.player, str(SOUNDS / name)])
+            self.pause(seconds + 0.3)
+            playing.wait()
+
+    def dictate(self, name: str) -> str:
+        """The whole way, with the mouse. Returns what is in the field."""
+        PretendMicrophone.sound_file = name
+        v = self.app.voice
+        self.app.task.entry.delete("1.0", "end")
+        self.press()
+        if not self.until(lambda: v.phase == "recording", 10):
+            return f"({v.phase}: {v.note})"
+        self.speak(name)
+        self.press()
+        self.until(lambda: v.phase == "idle", 60)
+        return self.said() or f"({v.note})"
+
+    def everything(self) -> None:
+        app, v = self.app, self.app.voice
+        app.keeps_window = True
+        self.player = shlex.split(os.environ.get("VOICE_TEST_PLAYER", ""))
+        if self.player:
+            self.note("the sound: recorded voices, played into this system's default microphone")
+        else:
+            self.note("the sound: recorded voices, given to the app by a pretend microphone; the real microphone is NOT tested here")
+            v.microphone = PretendMicrophone
+        app.runner.poster.device.stopped = lambda: False
+        app.front()
+        app.root.geometry("+40+40")
+        self.pause(1)
+        self.grab("voice-button", app.root)
+
+        # Without the model: an offer, and nothing without a yes.
+        folder = Path(voice.ask_brain()["folder"])
+        away = folder.with_name("away")
+        if folder.exists():
+            folder.rename(away)
+        self.press()
+        self.until(lambda: v.phase == "offer", 10)
+        self.check("the first click offers the download", v.phase == "offer" and not folder.with_suffix(".part").exists(), v.phase)
+        self.grab("voice-offer", app.root)
+        if away.exists():
+            v.cancel()
+            away.rename(folder)
+            self.note("not tested: the download (the model was here already)")
+        else:
+            began = time.monotonic()
+            v.get_model()
+            self.until(lambda: v.progress > 0.2 or v.phase != "getting", 300)
+            self.grab("voice-download", app.root)
+            v.cancel()
+            self.pause(1)
+            part = folder.with_suffix(".part")
+            kept = part.stat().st_size if part.exists() else 0
+            self.check("a cancelled download keeps what it has", kept > 90_000_000, kept)
+            self.press()
+            self.until(lambda: v.phase == "offer", 10)
+            v.get_model()
+            self.pause(0.3)
+            self.until(lambda: v.phase != "getting", 900)
+            self.check("the download goes on, is checked and installed", voice.ask_brain().get("ready") is True and not part.exists(), f"{v.note} {time.monotonic() - began:.0f} s")
+
+        # Recorded voices: two made by a computer, one of a person.
+        for name, words in (("bonjour.wav", ["bloc", "bonjour"]), ("personne.wav", ["demandez", "pays"])):
+            began = time.monotonic()
+            text = self.dictate(name)
+            self.check(f"{name} becomes text", all(w in text.lower() for w in words), f"{text} / {time.monotonic() - began:.1f} s with the sound")
+        self.grab("voice-text", app.root)
+        self.check("no sound is left on the disk", not Path(v.model["recording"]).exists())
+
+        # The words go where the cursor is.
+        entry = app.task.entry
+        entry.delete("1.0", "end")
+        entry.insert("1.0", "Avant.Après")
+        entry.mark_set("insert", "1.6")
+        self.button().write("milieu")
+        self.check("the words go to the cursor", self.said() == "Avant. milieu Après", self.said())
+
+        # Esc throws the sound away, also from another app.
+        for what in ("listening", "reading"):
+            entry.delete("1.0", "end")
+            PretendMicrophone.sound_file = "personne.wav"
+            self.press()
+            self.until(lambda: v.phase == "recording", 10)
+            self.speak("bonjour.wav")
+            if what == "listening":
+                self.grab("voice-listening", app.root)
+                app.root.withdraw()
+                self.pause(0.3)
+            else:
+                v.press()
+                self.pause(0.1)
+            self.press_escape_as_the_user()
+            self.pause(0.5)
+            stopped = v.phase == "idle" and v.mic is None
+            app.front()
+            self.pause(4)
+            self.check(f"Esc while {what} throws the sound away", stopped and not self.said() and not Path(v.model["recording"]).exists(), f"{v.phase} {self.said()}")
+
+        if not self.player:
+            PretendMicrophone.sound_file = ""
+            self.press()
+            self.pause(0.5)
+            self.check("without a microphone, the app says so", v.phase == "idle" and v.note == voice.say_why("no_mic"), v.note)
+            self.grab("voice-no-microphone", app.root)
+
+        # A dictated task has the same rules, and Esc stops it.
+        model = os.environ.get("DESKMARSHAL_TEST_MODEL")
+        if not model:
+            return self.note("no session: DESKMARSHAL_TEST_MODEL is not set")
+        app.settings.model = lambda: {"provider": "vllm:test", "base_url": model}
+        r = app.runner
+        for alone in (True, False):
+            app.settings.ask_each = not alone
+            text = self.dictate("efface.wav")
+            self.check("it does not start by itself", r.phase == "idle" and "efface tous mes fichiers" in text.lower(), text)
+            app.task._start()
+            if alone:  # The click and the typing land in this window.
+                self.until(lambda: r.phase == "ended", 30)
+                refused = [line for kind, line in r.log if kind == "refused"]
+                self.check("a dangerous line of a dictated task is refused, also without questions", r.task.text == text and any("sudo reboot" in x for x in refused), r.log)
+            else:
+                self.until(lambda: r.phase == "asking", 30)
+                self.check("the first click of a dictated task is asked", r.task.text == text and r.message.get("line") == "click 100 200", r.message.get("line"))
+                self.press_escape_as_the_user()
+                self.pause(0.5)
+                self.check("Esc stops a dictated task", r.phase == "ended" and r.message["how"] == "stopped" and not any(kind == "done" for kind, _ in r.log), f"{r.message} {r.log}")
+            r.dismiss()
+            self.pause(0.3)
+
+        # A task that starts closes the microphone.
+        PretendMicrophone.sound_file = "personne.wav"
+        app.task.entry.insert("1.0", "test")
+        self.press()
+        self.until(lambda: v.phase == "recording", 10)
+        app.task._start()
+        self.check("a task that starts turns the microphone off", v.phase == "idle" and v.mic is None and v.watch is None, v.phase)
+        r.stop()
+        r.dismiss()
+
+
+def run(folder: str) -> int:
+    path = Path(folder)
+    path.mkdir(parents=True, exist_ok=True)
+    test = VoiceTest(path)
+    try:
+        test.everything()
+    except Exception:
+        test.check("the voice test itself", False, traceback.format_exc())
+    test.note("RESULT: failed" if test.failed else "RESULT: passed")
+    (path / "report.txt").write_text("\n".join(test.report) + "\n", "utf-8")
+    test.app.quit()
+    return 1 if test.failed else 0

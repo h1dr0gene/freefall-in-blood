@@ -18,7 +18,8 @@ if [ "${OS:-}" = Windows_NT ]; then exe=".exe" bin="Scripts"; fi
 rm -rf dist build
 "venv/$bin/python" -m PyInstaller --noconfirm --log-level WARN --windowed --name Deskmarshal --icon deskmarshal.ico --add-data "deskmarshal.png:." main.py
 mv "deskmarshal-brain$exe" dist/Deskmarshal/
-cp "$root/LICENSE" "$root/NOTICE" deskmarshal.png dist/Deskmarshal/
+"$root/tools/voice_engine.sh" dist/Deskmarshal/voice
+cp -r "$root/LICENSE" "$root/NOTICE" "$root/licenses" deskmarshal.png dist/Deskmarshal/
 cat > dist/Deskmarshal/install.sh <<'END'
 #!/bin/sh
 # Put Deskmarshal in the applications menu of this user. Run it again after a move.

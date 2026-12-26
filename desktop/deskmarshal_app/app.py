@@ -11,6 +11,7 @@ from .poster import Poster
 from .runner import Runner, Task
 from .settings import Settings
 from .views import AutomationsTab, Panel, SettingsTab, TaskTab, style
+from .voice import Voice
 from .words import t
 
 if sys.platform == "win32":
@@ -40,6 +41,8 @@ class App:
         self.runner = Runner(self.jobs.put, Poster(system.Device()), self.shoot)
         self.panel = Panel(self.root, self.runner, system)
         self.panel.WIDE = round(360 * dots)
+        self.voice = Voice(self.jobs.put, system.EscapeWatch)
+        self.root.bind("<Escape>", lambda _: self.voice.is_open and self.voice.cancel())
         self.tabs = ttk.Notebook(self.root)
         self.task = TaskTab(self.tabs, self)
         self.automations = AutomationsTab(self.tabs, self)
@@ -91,6 +94,8 @@ class App:
         self.panel.show()
 
     def launch(self, task: Task) -> None:
+        if self.voice.phase != "getting":  # A download goes on.
+            self.voice.cancel()
         self.tabs.select(self.task)
         self.runner.start(task)
 
@@ -115,6 +120,7 @@ class App:
         self.root.focus_force()
 
     def quit(self) -> None:
+        self.voice.cancel()
         self.runner.shut_down()
         self.root.destroy()
 

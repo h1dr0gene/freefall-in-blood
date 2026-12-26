@@ -23,3 +23,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The apps come with programs that read speech, in their folder "voice", unchanged:
+
+- sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), Apache License 2.0: see licenses/Apache-2.0.txt
+- ONNX Runtime (https://github.com/microsoft/onnxruntime), Copyright (c) Microsoft Corporation, MIT
+  License, with the same words as the license above
+
+The app for Windows also has python-sounddevice (Copyright (c) 2015-2025 Matthias Geier) and PortAudio
+(Copyright (c) 1999-2006 Ross Bencina and Phil Burk), both under the MIT License.
+
+When the user agrees, the apps download the speech model "parakeet-tdt-0.6b-v3" by NVIDIA, as converted
+to ONNX by the sherpa-onnx project, under the license CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
+
+In fixtures/voice, bonjour.wav and efface.wav were made with the Piper voice "siwis", trained on the
+SIWIS French Speech Synthesis Database (CC BY 4.0). personne.wav is a test recording that comes with the
+speech model.

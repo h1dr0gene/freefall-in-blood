@@ -111,13 +111,17 @@ struct TaskView: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?")).font(.title2.bold())
-            TextEditor(text: $text).font(.body).frame(height: 110).padding(4)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            HStack(alignment: .top, spacing: 10) {
+                TextEditor(text: $text).font(.body).frame(height: 110).padding(4)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                VoiceButton()
+            }
+            VoiceLine(text: $text)
             Toggle(t("Ask me before each click and each text", "Me demander avant chaque clic et chaque texte"), isOn: $askEach)
             Text(t("What sends, deletes or closes always asks. Screenshots go to the model you chose in Settings. Esc stops everything.",
                    "Ce qui envoie, supprime ou ferme demande toujours. Les captures d'écran vont au modèle choisi dans Réglages. Échap arrête tout."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(t("Start", "Lancer")) { runner.start(choice.task(text: text, allowRoutine: !askEach)) }
+            Button(t("Start", "Lancer")) { Voice.shared.close(); runner.start(choice.task(text: text, allowRoutine: !askEach)) }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !Permissions.isReady)
         }
@@ -273,6 +277,7 @@ struct AutomationsView: View {
 
     private func launch(_ a: BrainMessage.Automation, _ alone: Bool) {
         showTask()
+        Voice.shared.close()
         runner.start(choice.task(automation: a.slug, allowRoutine: alone))
     }
 

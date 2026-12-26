@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 from . import brain
 from .runner import Runner, Task
 from .settings import PROVIDERS, Settings, help_for
+from .voice import VoiceButton
 from .words import t
 
 BACK, CARD, INK, SOFT, LINE, BLOOD, DARK_BLOOD, WARN = "#f6f4f2", "#ffffff", "#221d1b", "#6f6762", "#ddd7d2", "#b3261e", "#8f1d17", "#a85a00"
@@ -84,9 +85,14 @@ class TaskTab(ttk.Frame):
     def _form(self) -> None:
         b, settings = self.body, self.app.settings
         ttk.Label(b, text=t("What should Deskmarshal do?", "Que doit faire Deskmarshal ?"), style="Title.TLabel").pack(anchor="w")
-        self.entry = text_box(b, 6)
+        row, line = ttk.Frame(b), ttk.Frame(b)
+        self.entry = text_box(row, 6)
         self.entry.insert("1.0", self.text)
-        self.entry.pack(fill="x", pady=(12, 12))
+        microphone = VoiceButton(row, self.app.voice, self.entry, line, {"back": BACK, "card": CARD, "line": LINE, "soft": SOFT, "blood": BLOOD})
+        microphone.pack(side="right", anchor="n", padx=(10, 0))
+        self.entry.pack(side="left", fill="x", expand=True)
+        row.pack(fill="x", pady=(12, 0))
+        line.pack(fill="x", pady=(0, 12))
         ask = tk.BooleanVar(self, settings.ask_each)
 
         def keep():
@@ -107,6 +113,7 @@ class TaskTab(ttk.Frame):
             go.state(["!disabled" if self.entry.get("1.0", "end").strip() and not why else "disabled"])
 
         self.entry.bind("<KeyRelease>", ready)
+        microphone.on_text = ready
         self.entry.bind("<Control-Return>", lambda _: (go.invoke(), "break")[1])
         ready()
 
