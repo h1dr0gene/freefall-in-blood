@@ -15,14 +15,15 @@ avant de l'ouvrir (en anglais).
 Il faut un Mac avec une puce Apple (M1 ou plus récent) et macOS 15 ou plus. Pour vérifier, ouvre le menu
 Pomme > **À propos de ce Mac**.
 
-1. [Télécharge Actwell pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Mac.zip).
-2. Ouvre le fichier téléchargé, et glisse **Actwell** dans ton dossier Applications.
-3. Ouvre Actwell. Ton Mac le bloque, car Apple n'a pas vérifié cette version de test. Clique sur
-   **Terminé**.
+1. [Télécharge Actwell pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Mac.dmg).
+2. Ouvre le fichier téléchargé, et glisse **Actwell** sur le dossier Applications juste à côté.
+3. Ouvre Actwell depuis tes Applications. Ton Mac le bloque, car Apple n'a pas vérifié cette version de
+   test. Clique sur **Terminé**.
 4. Ouvre **Réglages Système > Confidentialité et sécurité**, descends, et clique sur **Ouvrir quand même**.
-5. Actwell demande deux droits : voir l'écran, et utiliser la souris et le clavier. Clique sur
-   **Autoriser…** pour chacun, et active Actwell dans la liste qui s'ouvre.
-6. Quitte Actwell, puis rouvre-le.
+5. [Choisis ton IA](#choisis-ton-ia).
+6. Actwell demande deux droits : voir l'écran, et utiliser la souris et le clavier. Clique sur
+   **Autoriser…** pour chacun, et active l'interrupteur à côté de Actwell dans la liste qui s'ouvre.
+7. Clique sur **Redémarrer Actwell**.
 
 Ton Mac redemande ces droits à chaque nouvelle version.
 
@@ -30,11 +31,11 @@ Ton Mac redemande ces droits à chaque nouvelle version.
 
 Il faut Windows 10 ou 11.
 
-1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Windows.zip).
-2. Fais un clic droit sur le fichier téléchargé, et choisis **Extraire tout**.
-3. Dans le nouveau dossier, ouvre **Actwell**, puis **Actwell.exe**.
-4. Si tu vois « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis sur
-   **Exécuter quand même**.
+1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Windows-Setup.exe).
+2. Ouvre le fichier téléchargé. Si tu vois « Windows a protégé votre ordinateur », clique sur
+   **Informations complémentaires**, puis sur **Exécuter quand même**.
+3. Suis l'installation. Elle ne demande pas d'administrateur.
+4. Ouvre **Actwell** depuis le bureau ou le menu Démarrer.
 
 Actwell ne peut pas cliquer dans une fenêtre ouverte en administrateur.
 
@@ -43,6 +44,15 @@ Actwell ne peut pas cliquer dans une fenêtre ouverte en administrateur.
 Il faut Ubuntu 24.04, Debian 13 ou une version plus récente, un processeur Intel ou AMD, et une session
 **X11**. Sur Ubuntu 24.04, choisis « Ubuntu sur Xorg » avec la roue dentée de l'écran de connexion. Xfce
 marche directement.
+
+**Ubuntu et Debian**
+
+1. [Télécharge Actwell pour Ubuntu et Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.deb).
+2. Double-clique sur le fichier téléchargé, et clique sur **Installer**. Si rien ne s'ouvre, ouvre un terminal
+   dans le dossier du fichier, et colle `sudo apt install ./Actwell-Linux.deb`.
+3. Ouvre **Actwell** depuis ton menu des applications.
+
+**Un autre Linux**
 
 Ouvre un terminal, et colle ceci :
 
@@ -56,37 +66,21 @@ Actwell est maintenant dans ton menu des applications. Laisse le dossier `Actwel
 
 ## Choisis ton IA
 
-Ouvre l'onglet **Réglages** de Actwell, et choisis :
+Actwell le demande une seule fois, à la première ouverture. Tu peux changer plus tard dans **Réglages**.
 
-| | Ce que ça coûte | Où vont les images de ton écran |
-| --- | --- | --- |
-| **Abonnement ChatGPT** | Compris dans ton abonnement, dans ses limites | Chez OpenAI |
-| **Ollama** | Gratuit, mais il faut un ordinateur puissant | Elles restent sur ton ordinateur |
-| **Clé OpenAI ou OpenRouter** | Tu paies ce que tu utilises | Chez le service choisi |
+| | Quoi faire | Ce que ça coûte | Où vont les images de ton écran |
+| --- | --- | --- | --- |
+| **Mon compte ChatGPT** | Clique sur **Me connecter** | Utilise ton forfait ChatGPT, dans ses limites | Chez OpenAI |
+| **Une autre IA, avec une clé** | Clique sur **Coller une clé** | Tu paies au service ce que tu utilises | Chez le service de ta clé |
+| **Gratuit, sur cet ordinateur** | Clique sur **Installer** | Gratuit | Elles restent sur ton ordinateur |
 
-### Abonnement ChatGPT
-
-Actwell passe par Codex, un outil gratuit d'OpenAI. Il ne voit jamais ton mot de passe.
-
-1. Ouvre **Terminal** (Mac, Linux) ou **PowerShell** (Windows), et colle la ligne de ton ordinateur :
-   - Mac ou Linux : `curl -fsSL https://chatgpt.com/codex/install.sh | sh`
-   - Windows : `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`
-2. Ferme cette fenêtre, ouvres-en une autre, et tape `codex login`. Connecte-toi à ChatGPT dans la page
-   qui s'ouvre.
-3. Dans Actwell, choisis **Abonnement ChatGPT (Codex)**, et laisse le nom du modèle vide.
-
-### Ollama
-
-1. Installe [Ollama](https://ollama.com/download).
-2. Ouvre **Terminal** (Mac, Linux) ou **PowerShell** (Windows), et colle `ollama pull qwen2.5vl:7b`. Le
-   téléchargement fait environ 6 Go.
-3. Dans Actwell, choisis **Ollama**, et écris `qwen2.5vl:7b` comme nom de modèle.
-
-### Clé OpenAI ou OpenRouter
-
-Choisis le service dans Actwell, puis colle ta clé et écris le nom d'un modèle qui sait lire les
-images. Prends une clé avec une petite limite de dépense : la connexion sécurisée utilise du code récent
-qu'aucun expert n'a encore vérifié.
+- **ChatGPT** : ton navigateur s'ouvre. Connecte-toi, puis reviens dans Actwell. Il ne voit jamais ton mot de
+  passe. La première fois, Actwell télécharge Codex, l'outil gratuit d'OpenAI, pour te connecter.
+- **Une clé** : elle peut venir de Claude, Gemini, OpenAI, OpenRouter, DeepSeek ou Vercel. Actwell reconnaît le
+  service, et donne le lien de la page où créer une clé. Prends une clé avec une petite limite de dépense : la
+  connexion sécurisée utilise du code récent qu'aucun expert n'a encore vérifié.
+- **Gratuit** : c'est plus lent, et il faut un ordinateur récent et un téléchargement de 3,3 Go. Si tu n'as pas
+  Ollama, le programme gratuit qui fait tourner l'IA, Actwell te montre où le prendre.
 
 ## Essaie une première tâche
 

@@ -14,14 +14,13 @@ the automations are in Blood.
 | Safety rules: what is refused, what always asks first, what needs a risk check, on macOS, Windows and Linux | done |
 | `actwell check`, to try both in a terminal | done |
 | Models: Ollama, LM Studio, vLLM and other OpenAI-compatible servers on this computer | done, tried with a pretend server only |
-| Models: your ChatGPT subscription, through the Codex CLI or app that you installed | done, tried with the real Codex 0.180 against a pretend server |
-| Models: OpenAI, OpenRouter | written, never tried with the real services |
+| Models: your ChatGPT subscription, through Codex, which Actwell downloads if you do not have it | done, tried with the real Codex 0.180: up to the sign-in page, then against a pretend server |
+| Models: Claude, Gemini, OpenAI, OpenRouter, DeepSeek, Vercel AI Gateway | done, tried with a pretend server; the real services have only been asked to refuse a made-up key |
 | `actwell run`, a dry run on a screenshot | first version, simpler than the original's |
 | Mac app (Apple Silicon, macOS 15 or later): screenshots, mouse, keyboard, questions, stop | first version |
 | Automations: a session becomes a skill for an agent, or a Blood program, and can be launched again | first version |
 | Risk score by a model | not started: what needs one asks you instead |
 | Zoom (`inspect`), drawings over the screen, task list, voice | not started |
-| Anthropic, Gemini and the other providers | not started |
 | Windows and Linux apps (`desktop/`) | first version, X11 only on Linux |
 
 The apps are a little Swift (Mac) or Python (Windows, Linux) around the Blood program: they take the
@@ -37,9 +36,9 @@ and the `evidence` file beside it holds what the tests saw. Compare the code tha
 for your file:
 
 ```sh
-shasum -a 256 Actwell-Mac.zip             # Mac
-sha256sum Actwell-Linux.tar.gz            # Linux
-Get-FileHash Actwell-Windows.zip          # Windows, in PowerShell
+shasum -a 256 Actwell-Mac.dmg             # Mac
+sha256sum Actwell-Linux.deb               # Linux, or Actwell-Linux.tar.gz
+Get-FileHash Actwell-Windows-Setup.exe    # Windows, in PowerShell
 ```
 
 This shows that the file is the published one. It does not replace a signature.
@@ -52,17 +51,22 @@ You need a Mac with Apple Silicon and macOS 15 or later, Apple's command line to
 ```sh
 mac/bundle.sh
 open mac/build/Actwell.app
+mac/package.sh       # the .dmg
 ```
 
 macOS asks for two permissions: Screen Recording and Accessibility. A build without your own signing
 identity is a new app for macOS each time, so it asks again after each build.
 
-- **Models.** Choose one in Settings. With a ChatGPT subscription, install Codex, run `codex login`,
-  and choose "ChatGPT subscription". Codex runs locked down: no shell, no apps, no MCP servers, a
-  read-only sandbox. Actwell never reads your sign-in.
+- **Models.** The first launch asks for one, and Settings changes it (`model/setup.blood`). For a ChatGPT
+  subscription, Actwell uses your Codex, or downloads one release from OpenAI's GitHub and checks its size
+  and SHA-256 before it runs. Codex runs locked down: no shell, no apps, no MCP servers, a read-only
+  sandbox. Actwell never reads your sign-in.
+- **Keys.** A key is kept in the macOS keychain, in the Windows Credential Manager, or on Linux in
+  `~/.actwell/keys.json`, a plain file that only your account can read.
 - **Questions.** Each click and each text asks first, unless you turn that off. The risky shortcuts and
   texts in `gate/` ask even then, and the dangerous commands in it are refused. A click has no such rule:
-  with the questions off, a click on "Send" or "Delete" runs.
+  with the questions off, a click on "Send" or "Delete" runs. Text typed in pieces is judged as a whole. The
+  rules catch known mistakes: they are not a wall against a model that hides what a command does.
 - **Stop.** Esc, or the button on the panel. Everything that is held down is released.
 - **Privacy.** Screenshots go to the model you chose. The windows of Actwell and of the password managers
   it knows (`Screen.swift`) are left out of them. Another one, or a password in a web page, is not.
@@ -74,10 +78,10 @@ You need Blood 0.0.23 (`tools/install_blood.sh`, also in Git Bash) and Python 3.
 ```sh
 desktop/bundle.sh
 desktop/dist/Actwell/Actwell
+desktop/package.sh   # the installer (Windows, with Inno Setup 6), or the .deb and the .tar.gz (Linux)
 ```
 
-It works like the Mac app. Differences: on Linux it needs X11, a key is never saved (you type it
-again, or set the variable), and password managers are painted black in the screenshots. On Linux that
+It works like the Mac app. Differences: on Linux it needs X11, and password managers are painted black in the screenshots. On Linux that
 also hides what is above them, so minimize yours.
 
 ## Automations
@@ -123,14 +127,15 @@ for one JSON object per line.
 With [Ollama](https://ollama.com) running and a model that reads pictures:
 
 ```sh
-./actwell run --provider ollama:qwen2.5vl:7b --image screenshot.png --text "open the settings"
+./actwell run --provider ollama:qwen3-vl:4b-instruct --image screenshot.png --text "open the settings"
 ```
 
 `--provider chatgpt:default` uses your ChatGPT subscription. It prints each line the model writes, with what Actwell would do. Nothing is executed. Without a
 model, `python3 tools/fake_model.py` pretends to be one: use `--provider vllm:test`.
 
-`openai:NAME` and `openrouter:NAME` read their key from `OPENAI_API_KEY` and `OPENROUTER_API_KEY`.
-The screenshot is sent to them. Know this before you use a key: the encrypted connection is made by
+`openai:NAME`, `anthropic:NAME`, `gemini:NAME`, `openrouter:NAME`, `deepseek:NAME` and `vercel:NAME` read
+their key from `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`,
+`DEEPSEEK_API_KEY` and `AI_GATEWAY_API_KEY`. The screenshot is sent to them. Know this before you use a key: the encrypted connection is made by
 Blood's own TLS code, which its authors call early, unaudited and not for production. Use a key with
 a low spending limit, or stay with a local model. (With a ChatGPT subscription, Codex makes the
 connection itself.)
