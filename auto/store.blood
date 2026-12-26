@@ -179,7 +179,7 @@ const MAC_RULES: str = r#"(version 1)
 "#
 
 /// What compiling a script may do on a Mac: read macOS, Apple's command line tools and Blood, and write
-/// in the script's own build folder. Nothing of the user is read, and there is no network.
+/// in the script's own build folders. Nothing of the user is read, and there is no network.
 const MAC_BUILD_RULES: str = r#"(version 1)
 (deny default)
 (import "bsd.sb")
@@ -189,7 +189,7 @@ const MAC_BUILD_RULES: str = r#"(version 1)
     (subpath "/Applications/Xcode.app") (regex #"^/Applications/Xcode[^/]*\.app") (subpath "/opt/homebrew/Cellar")
     (subpath "/private/var/db") (subpath "/private/var/select") (subpath (param "TOOLS")))
 (allow file-read-metadata (path-ancestors (param "TOOLS")) (path-ancestors (param "FOLDER")))
-(allow file-read* file-write* (subpath (param "FOLDER")))
+(allow file-read* file-write* (subpath (param "FOLDER")) (subpath (param "OWN")))
 (allow sysctl-read)
 (allow signal (target self))
 (deny network*)
@@ -202,16 +202,18 @@ const BOX: [str; 13] = [
 ]
 
 /// The command that compiles `folder` shut away from the rest of the computer: the compiler reads a
-/// text that anyone can edit. The program is then `folder/program`.
+/// text that anyone can edit. The program is then `folder/program`. The compiler's own files go beside
+/// `folder`, because Blood refuses to keep them inside a package.
 fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
     let real = std.sys.Fs.resolve(blood) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
     let tools = std.path.parent(real) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
+    let own = if std.os.target() == .MacOs { "$folder-home" } else { "/tmp/home" }
     let words: Vec<str> = []
     if std.os.target() == .MacOs {
         // Homebrew keeps what Blood needs beside its `bin`.
         if std.text.ends_with(tools, "/bin") && std.text.contains(tools, "/Cellar/") { tools = std.path.parent(tools) ?? tools }
-        make_folder("$folder/home")?
-        for w in ["-D", "TOOLS=$tools", "-D", "FOLDER=$folder", "-p", MAC_BUILD_RULES, real.clone(), "build", "--release", "-o", "$folder/program"] { words.push(w.clone()) }
+        make_folder(own)?
+        for w in ["-D", "TOOLS=$tools", "-D", "FOLDER=$folder", "-D", "OWN=$own", "-p", MAC_BUILD_RULES, real.clone(), "build", "--release", "-o", "$folder/program"] { words.push(w.clone()) }
     } else {
         for w in BOX { words.push(w.clone()) }
         for w in ["/proc", "--dev", "/dev", "--symlink", "usr/bin", "/bin", "--tmpfs", "/tmp", "--dir", "/tmp/home", "--ro-bind", tools.clone(), "/tools", "--bind", folder.clone(), "/build",
@@ -220,7 +222,6 @@ fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.F
     let cmd = box(words)?
     std.sys.in_dir(mut cmd, folder)
     std.sys.timeout(mut cmd, 60_000_000_000)
-    let own = if std.os.target() == .MacOs { "$folder/home" } else { "/tmp/home" }
     cmd.env = .Some(["HOME=$own", "TMPDIR=$own", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
     cmd
 }
@@ -259,7 +260,7 @@ pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.
     if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Actwell cannot shut such a program away on Windows yet: only its steps can be edited" } }
     // The compiler wants a package. Nothing is kept from the last time.
     let folder = "${a.folder}/build"
-    std.sys.Fs.remove_tree(folder) catch { _ => {} }
+    for old in [folder.clone(), "$folder-home"] { std.sys.Fs.remove_tree(old) catch { _ => {} } }
     make_folder(folder)?
     folder = std.sys.Fs.resolve(folder) catch { _ => fail NoAutomation { why: "cannot read ${a.folder}" } }
     write("$folder/package.blood", "Package {\n    name: \"script\"\n    version: \"0.0.0\"\n    entry: \"script.main\"\n}\n")?
