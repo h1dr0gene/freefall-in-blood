@@ -17,6 +17,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 mv build-brain "$app/Contents/MacOS/actwell-brain"
 cp "$(swift build -c release --show-bin-path)/ActwellApp" "$app/Contents/MacOS/Actwell"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+if [ -n "${ACTWELL_VERSION:-}" ]; then plutil -replace CFBundleShortVersionString -string "$ACTWELL_VERSION" "$app/Contents/Info.plist"; fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp "$root/LICENSE" "$root/NOTICE" "$app/Contents/Resources/"
 sign="${ACTWELL_SIGN_ID:--}"
