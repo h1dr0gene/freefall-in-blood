@@ -1,5 +1,5 @@
 """One task, from its start to the automation that it may become. It carries out what the brain says,
-asks the user, and stops at once when told to. The same as mac/Sources/DeskmarshalApp/Runner.swift."""
+asks the user, and stops at once when told to. The same as mac/Sources/ActwellApp/Runner.swift."""
 
 import base64
 import queue
@@ -19,7 +19,7 @@ class Task:
     provider: str = ""
     base_url: str = ""
     secrets: dict = field(default_factory=dict)
-    # Clicks and typing run without a question. What sends, deletes or closes still asks.
+    # Clicks and typing run without a question. Risky shortcuts and texts that gate/ knows still ask.
     allow_routine: bool = False
 
 
@@ -36,7 +36,7 @@ class Runner:
         # Set once and for all when a task stops: the next one gets its own.
         self.stopped = threading.Event()
         self.on_change = self.on_start = self.on_end = lambda: None
-        # Around the events that are posted, so that they never land on Deskmarshal's own panel.
+        # Around the events that are posted, so that they never land on Actwell's own panel.
         self.on_posting = lambda on: None
         self.jobs: queue.Queue = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()

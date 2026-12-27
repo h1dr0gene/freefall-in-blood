@@ -1,5 +1,5 @@
 /// Asking a model over the network, and hearing its answer while it is still being written.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// The model did not answer. `why` is safe to show.
 pub struct NoAnswer {
@@ -44,26 +44,48 @@ fn Endpoint.refused(e: Endpoint, status: u16, body: str) -> NoAnswer {
     NoAnswer { why: "HTTP $status from ${host_of(e.base_url)}$detail.$hint" }
 }
 
+/// A request with the key and the patience that this server needs.
+fn Endpoint.signed(e: Endpoint, move req: http.ClientRequest) -> http.ClientRequest fails { NoAnswer } {
+    let out = (move req).with_timeout(e.timeouts())
+    for h in e.headers() {
+        // The key itself must not reach a message.
+        out = out.with_header(h.0, h.1) catch { _ => fail NoAnswer { why: "the key holds a character that a header cannot carry" } }
+    }
+    out
+}
+
+fn Endpoint.stream_config(e: Endpoint) -> http.StreamConfig {
+    let local = is_loopback(host_of(e.base_url))
+    http.StreamConfig { allow_http: local, allow_private_ips: local, max_body_bytes: .Some(MAX_REPLY_BYTES) }
+}
+
+/// Whether a server refused a request because of the setting that makes a model think less.
+fn refuses_thinking(body: str) -> bool {
+    let low = actwell.py.lower(body)
+    for word in ["think", "reasoning", "effort", "request contains an invalid argument"] {
+        if std.text.contains(low, word) { return true }
+    }
+    false
+}
+
 /// Send the request and give `on_text` each piece of the answer as it arrives, until the reply ends
 /// or `on_text` returns false. Returns whether the reply was cut at its length limit.
 pub fn Endpoint.ask(e: Endpoint, r: Request, on_text: |str| -> bool) -> bool
     needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { NoAnswer }
 {
-    let req = http.ClientRequest.post("${e.base_url}${e.api.path()}")
-        .with_json_body(e.body(r))
-        .with_timeout(e.timeouts())
-    if e.key is .Some(k) {
-        // The key itself must not reach a message.
-        req = req.with_header("Authorization", "Bearer $k") catch { _ => fail NoAnswer { why: "the key holds a character that a header cannot carry" } }
-    }
-    let local = is_loopback(host_of(e.base_url))
-    let config = http.StreamConfig { allow_http: local, allow_private_ips: local, max_body_bytes: .Some(MAX_REPLY_BYTES) }
+    let req = e.signed(http.ClientRequest.post(e.url()).with_json_body(e.body(r)))?
+    let config = e.stream_config()
+    let again = false
     try {
         let s = http.HttpStream.open(req, config)?
         defer http.HttpStream.close(move s)
         if !s.is_ok() {
             let body = s.read_all_text()?
+            if s.status() == 400 && !e.free_thinking && refuses_thinking(body) {
+                again = true
+                fail NoAnswer { why: "" }
+            }
             fail e.refused(s.status(), if body.len() > MAX_ERROR_BYTES { "" } else { body })
         }
         let parser = http.SseParser.new()
@@ -83,10 +105,77 @@ pub fn Endpoint.ask(e: Endpoint, r: Request, on_text: |str| -> bool) -> bool
             }
         }
         if !heard { fail NoAnswer { why: "${host_of(e.base_url)} did not send a stream: is it a model server?" } }
-        if e.api == .Responses { fail NoAnswer { why: "the reply ended too early" } }
+        if e.api == .Responses || e.api == .Messages { fail NoAnswer { why: "the reply ended too early" } }
         false
+    } catch {
+        NoAnswer { why } => {
+            if again { return Endpoint { free_thinking: true, ..e.clone() }.ask(r, on_text)? }
+            fail NoAnswer { why }
+        }
+        err => fail e.failed(err),
+    }
+}
+
+/// The answer to a small question, as JSON.
+fn Endpoint.get(e: Endpoint, path: str) -> std.json.Value
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    let req = e.signed(http.ClientRequest.get("${e.base_url}$path"))?
+    try {
+        let s = http.HttpStream.open(req, e.stream_config())?
+        defer http.HttpStream.close(move s)
+        let body = s.read_all_text()?
+        if !s.is_ok() { fail e.refused(s.status(), if body.len() > MAX_ERROR_BYTES { "" } else { body }) }
+        std.json.decode<std.json.Value>(body) catch { _ => fail NoAnswer { why: "${host_of(e.base_url)} did not send JSON" } }
     } catch {
         NoAnswer { why } => fail NoAnswer { why },
         err => fail e.failed(err),
     }
+}
+
+/// Parts of the names of models that cannot look at a screen and answer.
+const OTHER_USES: [str; 22] = [
+    "embed", "tts", "whisper", "transcribe", "audio", "realtime", "moderation", "dall-e", "image", "sora", "veo",
+    "imagen", "lyria", "search", "babbage", "davinci", "instruct-0914", "gpt-3.5", "live", "decision", "aqa", "robotics",
+]
+
+/// The models of this server that may read a screen, the usual one first. It also checks the key.
+pub fn Endpoint.models(e: Endpoint) -> Vec<str>
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { NoAnswer }
+{
+    // These two show their models to anyone: something else must check the key.
+    if e.vendor == "openrouter" { let _ = e.get("/key")? }
+    if e.vendor == "vercel" { let _ = e.get("/credits")? }
+    let answer = e.get(match e.api {
+        .Generate => "/models?pageSize=1000",
+        .Messages => "/models?limit=1000",
+        _ => "/models",
+    })?
+    model_names(answer, e.vendor)
+}
+
+fn model_names(answer: std.json.Value, vendor: str) -> Vec<str> {
+    let listed = member(answer, if vendor == "gemini" { "models" } else { "data" })
+    let names: Vec<str> = []
+    for i in 0..listed.len() {
+        let .Some(view) = listed.at_view(i) else { break }
+        let m = view.to_owned()
+        let name = member(m, if vendor == "gemini" { "name" } else { "id" }).as_str() ?? ""
+        if std.text.starts_with(name, "models/") { name = name[7..].clone() }
+        let fits = !name.is_empty()
+        for w in OTHER_USES { if std.text.contains(actwell.py.lower(name), w) { fits = false } }
+        // OpenRouter says what each model reads, and Gemini what it does.
+        let reads = member(member(m, "architecture"), "input_modalities")
+        if reads.is_array() && !std.text.contains(reads.encode(), "\"image\"") { fits = false }
+        let does = member(m, "supportedGenerationMethods")
+        if does.is_array() && !std.text.contains(does.encode(), "\"generateContent\"") { fits = false }
+        if fits { names.push(name) }
+    }
+    let usual = usual_model(vendor)
+    let out: Vec<str> = []
+    for n in names { if n == usual { out.push(n.clone()) } }
+    for n in names { if n != usual { out.push(n.clone()) } }
+    out
 }

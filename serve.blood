@@ -1,52 +1,52 @@
 /// One task for an app, from its start to the automation that it may become.
-namespace deskmarshal
+namespace actwell
 
 /// What a session that ended leaves.
 struct Ended {
     how: str,
     text: str,
-    recording: deskmarshal.auto.Recording,
+    recording: actwell.auto.Recording,
 }
 
 fn serve() needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let app = deskmarshal.agent.App.new()
+    let app = actwell.agent.App.new()
     try {
         let start = app.start()?
         if !start.automation.is_empty() {
-            let a = deskmarshal.auto.load(start.automation)?
+            let a = actwell.auto.load(start.automation)?
             if a.kind == .Code {
                 let end = play(mut app, a)?
                 app.end(end.0, end.1, .None)
                 return
             }
-            start.text = deskmarshal.auto.skill_task(a.body()?)
+            start.text = actwell.auto.skill_task(a.body()?)
             if start.provider.is_empty() { start.provider = a.provider.clone() }
         }
-        if start.text.is_empty() { fail deskmarshal.agent.NoApp { why: "there is no task" } }
-        let brain = deskmarshal.model.Brain.open(start.provider, start.base_url)?
-        defer deskmarshal.model.Brain.close(move brain)
+        if start.text.is_empty() { fail actwell.agent.NoApp { why: "there is no task" } }
+        let brain = actwell.model.Brain.open(start.provider, start.base_url)?
+        defer actwell.model.Brain.close(move brain)
         task(mut app, mut brain, start)?
     } catch {
-        deskmarshal.agent.NoApp { why } => app.end("error", why, .None),
-        deskmarshal.gate.BadPattern { why } => app.end("error", "the safety rules did not load, so nothing runs: $why", .None),
-        deskmarshal.lines.NoFrameSize {} => app.end("error", "the screen has no size", .None),
-        deskmarshal.model.BadModel { why } => app.end("error", why, .None),
-        deskmarshal.model.NoAnswer { why } => app.end("error", why, .None),
-        deskmarshal.auto.NoAutomation { why } => app.end("error", why, .None),
-        deskmarshal.auto.NotPlayable { why } => app.end("error", why, .None),
+        actwell.agent.NoApp { why } => app.end("error", why, .None),
+        actwell.gate.BadPattern { why } => app.end("error", "the safety rules did not load, so nothing runs: $why", .None),
+        actwell.lines.NoFrameSize {} => app.end("error", "the screen has no size", .None),
+        actwell.model.BadModel { why } => app.end("error", why, .None),
+        actwell.model.NoAnswer { why } => app.end("error", why, .None),
+        actwell.auto.NoAutomation { why } => app.end("error", why, .None),
+        actwell.auto.NotPlayable { why } => app.end("error", why, .None),
     }
 }
 
 /// Give the task to the model, turn after turn.
-fn task(mut app: deskmarshal.agent.App, mut brain: deskmarshal.model.Brain, start: deskmarshal.agent.Start)
+fn task(mut app: actwell.agent.App, mut brain: actwell.model.Brain, start: actwell.agent.Start)
     needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
-    fails { deskmarshal.agent.NoApp, deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize, deskmarshal.model.NoAnswer }
+    fails { actwell.agent.NoApp, actwell.gate.BadPattern, actwell.lines.NoFrameSize, actwell.model.NoAnswer }
 {
-    let space = deskmarshal.model.spec_space(start.provider)
+    let space = actwell.model.spec_space(start.provider)
     let frame = app.look(1)?
-    let live = deskmarshal.agent.Live.new(start.text, start.max_turns, here(), space, frame.mapping)?
-    let past = deskmarshal.auto.Recording.new(start.text, frame.mapping, std.sys.Clock.now())
-    let request = deskmarshal.model.Request { system: deskmarshal.model.our_prompt(here(), space), context: "", image: move frame.image }
+    let live = actwell.agent.Live.new(start.text, start.max_turns, here(), space, frame.mapping)?
+    let past = actwell.auto.Recording.new(start.text, frame.mapping, std.sys.Clock.now())
+    let request = actwell.model.Request { system: actwell.model.our_prompt(here(), space), context: "", image: move frame.image }
     let end = ("turns", "it took ${start.max_turns} turns without finishing")
     while live.session.progress.turn <= start.max_turns {
         app.thinking()?
@@ -76,30 +76,30 @@ fn task(mut app: deskmarshal.agent.App, mut brain: deskmarshal.model.Brain, star
         return
     }
     let suggest = if past.is_steady() { "code" } else { "agent" }
-    app.end(end.0, end.1, .Some(deskmarshal.agent.CanSave { code: past.one_screen, suggest }))
+    app.end(end.0, end.1, .Some(actwell.agent.CanSave { code: past.one_screen, suggest }))
     // The app closes the conversation when nothing is to be kept.
     let wish = app.save_request() catch { _ => return }
     try {
-        let kind = deskmarshal.auto.Kind.parse(wish.0) ?? .Agent
-        if kind == .Code && !past.one_screen { fail deskmarshal.auto.NoAutomation { why: "the display changed during the session, so the same places would not work" } }
-        let slug = deskmarshal.auto.free_slug(wish.1)?
-        let body = if kind == .Code { deskmarshal.auto.script(wish.1, past) } else {
-            request.system = deskmarshal.auto.WRITE_STEPS.clone()
-            request.context = deskmarshal.auto.session_story(past)
+        let kind = actwell.auto.Kind.parse(wish.0) ?? .Agent
+        if kind == .Code && !past.one_screen { fail actwell.auto.NoAutomation { why: "the display changed during the session, so the same places would not work" } }
+        let slug = actwell.auto.free_slug(wish.1)?
+        let body = if kind == .Code { actwell.auto.script(wish.1, past) } else {
+            request.system = actwell.auto.WRITE_STEPS.clone()
+            request.context = actwell.auto.session_story(past)
             request.max_tokens = 4_000
             request.prose = true
-            deskmarshal.auto.skill(slug, wish.1, past, written(mut brain, request))
+            actwell.auto.skill(slug, wish.1, past, written(mut brain, request))
         }
-        let a = deskmarshal.auto.save(slug, wish.1, kind, past, start.provider, body)?
+        let a = actwell.auto.save(slug, wish.1, kind, past, start.provider, body)?
         app.saved(a.to_json(), body)?
     } catch {
-        deskmarshal.auto.NoAutomation { why } => app.not_saved(why)?,
+        actwell.auto.NoAutomation { why } => app.not_saved(why)?,
         _ => ?,
     }
 }
 
 /// The steps that the model writes, or "" when it cannot: the skill is still worth keeping.
-fn written(mut brain: deskmarshal.model.Brain, request: deskmarshal.model.Request) -> str
+fn written(mut brain: actwell.model.Brain, request: actwell.model.Request) -> str
     needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock }
 {
     let out: str = ""
@@ -111,7 +111,7 @@ fn written(mut brain: deskmarshal.model.Brain, request: deskmarshal.model.Reques
 }
 
 /// Have the app do one step, and remember it if it ran.
-fn carry_out(mut app: deskmarshal.agent.App, mut past: deskmarshal.auto.Recording, step: deskmarshal.agent.Step) -> deskmarshal.agent.Reply needs { std.sys.Stdio, std.sys.Clock } {
+fn carry_out(mut app: actwell.agent.App, mut past: actwell.auto.Recording, step: actwell.agent.Step) -> actwell.agent.Reply needs { std.sys.Stdio, std.sys.Clock } {
     let reply = app.perform(step)
     let shown = step.answer.outcome == "refuse" || step.answer.outcome == "invalid"
     if !shown && !step.own && (reply is .Ran || reply is .RanLate) { past.add(step.verb, step.answer.line, std.sys.Clock.now()) }
@@ -119,21 +119,21 @@ fn carry_out(mut app: deskmarshal.agent.App, mut past: deskmarshal.auto.Recordin
 }
 
 /// Run a script and carry out what it prints. Returns how it ended.
-fn play(mut app: deskmarshal.agent.App, a: deskmarshal.auto.Automation) -> (str, str)
+fn play(mut app: actwell.agent.App, a: actwell.auto.Automation) -> (str, str)
     needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env }
-    fails { deskmarshal.agent.NoApp, deskmarshal.gate.BadPattern, deskmarshal.lines.NoFrameSize, deskmarshal.auto.NoAutomation, deskmarshal.auto.NotPlayable }
+    fails { actwell.agent.NoApp, actwell.gate.BadPattern, actwell.lines.NoFrameSize, actwell.auto.NoAutomation, actwell.auto.NotPlayable }
 {
     let p = a.output()?
     let frame = app.look(1)?
     let m = frame.mapping
     if m.width_pt.to_i64() != p.width_pt.to_i64() || m.height_pt.to_i64() != p.height_pt.to_i64() {
-        fail deskmarshal.auto.NotPlayable {
+        fail actwell.auto.NotPlayable {
             why: "this script was made for a display of ${p.width_pt.to_i64()}x${p.height_pt.to_i64()} points, and this one has ${m.width_pt.to_i64()}x${m.height_pt.to_i64()}, so it would click in the wrong places",
         }
     }
     m.shot_w = p.width_px
     m.shot_h = p.height_px
-    let live = deskmarshal.agent.Live.new(a.task, 1, here(), .Pixels, m)?
+    let live = actwell.agent.Live.new(a.task, 1, here(), .Pixels, m)?
     let failure: str = ""
     for line in p.lines {
         failure = live.play(line, { step => app.perform(step) })?
@@ -146,8 +146,8 @@ fn play(mut app: deskmarshal.agent.App, a: deskmarshal.auto.Automation) -> (str,
 }
 
 /// Print the automations.
-fn list(json: bool) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, deskmarshal.auto.NoAutomation } {
-    for a in deskmarshal.auto.all()? {
+fn list(json: bool) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, actwell.auto.NoAutomation } {
+    for a in actwell.auto.all()? {
         let line = if json { a.to_json().encode() } else { "${a.slug}  (${a.kind.name()})  ${a.name}" }
         std.sys.Stdio.write_out("$line\n")?
     }

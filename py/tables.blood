@@ -2,7 +2,7 @@
 /// clients/brain/pycompat/src/pyclass.rs. Do not edit by hand.
 ///
 /// Each table is a flat list of sorted, inclusive ranges: first, last, first, last...
-namespace deskmarshal.py
+namespace actwell.py
 
 /// `\w`.
 pub const WORD: [u32; 1498] = [

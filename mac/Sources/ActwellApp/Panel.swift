@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The small panel that stays above everything during a task. It never takes the keyboard away from
-/// the app that Deskmarshal works in.
+/// the app that Actwell works in.
 final class TaskPanel: NSPanel {
     init(runner: Runner) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 340, height: 120), styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless], backing: .buffered, defer: false)

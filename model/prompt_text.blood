@@ -1,6 +1,6 @@
 /// What Freefall tells the model, word for word as in the MIT-licensed original
 /// (`src/freefall/brain/prompt.py`). Do not edit by hand.
-namespace deskmarshal.model
+namespace actwell.model
 
 const PROMPT_MACOS: str = r###"You are Freefall, an agent that operates a macOS computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 

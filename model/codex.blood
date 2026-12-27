@@ -1,20 +1,20 @@
 /// A model through the user's ChatGPT plan, with the Codex CLI that the user installed and signed
 /// in to (`chatgpt:default` or `chatgpt:NAME`).
 ///
-/// Deskmarshal never sees the sign-in: it runs `codex app-server`, which signs in by itself, and talks
+/// Actwell never sees the sign-in: it runs `codex app-server`, which signs in by itself, and talks
 /// to it one JSON object per line. Codex is itself an agent, so it runs locked down: no shell, no
 /// apps, no browser, no MCP server, a read-only sandbox, an empty folder, and one tool only, which
-/// hands command lines back to Deskmarshal. If it starts anything else, the turn stops. Ported from
+/// hands command lines back to Actwell. If it starts anything else, the turn stops. Ported from
 /// `src/freefall/providers/chatgpt.py`.
-namespace deskmarshal.model
+namespace actwell.model
 
-const TOOL_NAME: str = "deskmarshal_commands"
+const TOOL_NAME: str = "actwell_commands"
 const MAX_LINES_PER_CALL: u64 = 24
 const MAX_LINE_CHARS: u64 = 2_000
 
-const TOOL: str = r###"{"type":"function","name":"deskmarshal_commands","description":"Hand Deskmarshal the next command lines to run on the user's computer. Each string is one command in the Deskmarshal grammar from your instructions (for example: press cmd+t, click 412 230, type \"hello\", done \"summary\"). Deskmarshal checks every line with its safety gate before anything happens.","inputSchema":{"type":"object","properties":{"lines":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":24,"description":"Command lines, in order, one command per string."}},"required":["lines"],"additionalProperties":false}}"###
+const TOOL: str = r###"{"type":"function","name":"actwell_commands","description":"Hand Actwell the next command lines to run on the user's computer. Each string is one command in the Actwell grammar from your instructions (for example: press cmd+t, click 412 230, type \"hello\", done \"summary\"). Actwell checks every line with its safety gate before anything happens.","inputSchema":{"type":"object","properties":{"lines":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":24,"description":"Command lines, in order, one command per string."}},"required":["lines"],"additionalProperties":false}}"###
 
-const TOOL_PREAMBLE: str = "You are running inside Deskmarshal through the Codex CLI. You have exactly one tool, deskmarshal_commands. Deliver this turn's command lines by calling deskmarshal_commands once with all of them, then end your turn. Do not write the commands as chat text and do not use any other tool.\n\n"
+const TOOL_PREAMBLE: str = "You are running inside Actwell through the Codex CLI. You have exactly one tool, actwell_commands. Deliver this turn's command lines by calling actwell_commands once with all of them, then end your turn. Do not write the commands as chat text and do not use any other tool.\n\n"
 
 /// What is turned off, when this Codex has it: it refuses to start with a name it does not know.
 const TURNED_OFF: [str; 24] = [
@@ -45,8 +45,8 @@ const SECOND: u64 = 1_000_000_000
 const TURN_SECONDS: u64 = 90
 const MAX_MESSAGE_BYTES: u64 = 32_000_000
 
-const INSTALL_HINT: str = "the Codex CLI was not found. Install it (https://developers.openai.com/codex), run `codex login` in a terminal, or set DESKMARSHAL_CODEX_BIN to its full path"
-const SIGN_IN_HINT: str = "Codex is not signed in. Run `codex login` in a terminal and choose Sign in with ChatGPT"
+const INSTALL_HINT: str = "ChatGPT is not connected yet. Choose ChatGPT in Settings, or in a terminal run: actwell setup chatgpt"
+const SIGN_IN_HINT: str = "Codex is not signed in. Choose ChatGPT in Settings, or in a terminal run: actwell setup chatgpt"
 
 /// A running Codex.
 pub struct Codex {
@@ -98,6 +98,7 @@ fn usual_folders(home: str) -> Vec<str> needs { std.sys.Fs } {
     let node = "$home/.nvm/versions/node"
     for e in std.sys.Fs.list(node) catch { _ => [] } { out.push("$node/${e.name}/bin") }
     out.push("/Applications/Codex.app/Contents/Resources")
+    out.push("/Applications/ChatGPT.app/Contents/Resources")
     out
 }
 
@@ -121,11 +122,13 @@ fn windows_places() -> Vec<str> needs { std.sys.Env } {
 
 /// The user's Codex, or `.None`.
 fn find_codex(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
-    if std.sys.Env.var("DESKMARSHAL_CODEX_BIN") is .Some(given) {
+    if std.sys.Env.var("ACTWELL_CODEX_BIN") is .Some(given) {
         if !given.is_empty() {
             return if (std.text.starts_with(given, "/") || on_windows()) && usable(given) { .Some(given.clone()) } else { .None }
         }
     }
+    let own = own_codex(home)
+    if usable(own) { return .Some(own) }
     if on_windows() {
         for path in windows_places() { if usable(path) { return .Some(path.clone()) } }
         return .None
@@ -180,8 +183,8 @@ fn output_of(argv: [str], folder: str, env: Vec<str>) -> Option<str> needs { std
 
 fn is_plain_name(name: str) -> bool {
     if name.is_empty() { return false }
-    for c in deskmarshal.py.chars(name) {
-        if !deskmarshal.py.is_ascii_alnum(c) && c != '_' && c != '-' { return false }
+    for c in actwell.py.chars(name) {
+        if !actwell.py.is_ascii_alnum(c) && c != '_' && c != '-' { return false }
     }
     true
 }
@@ -206,7 +209,7 @@ fn disable_options(listed: str) -> Vec<str> fails { NoAnswer } {
         }
     }
     if out.len() < 2 || out[1] != "shell_tool" {
-        fail NoAnswer { why: "this Codex cannot turn off its shell, so Deskmarshal does not run it. Update Codex and try again" }
+        fail NoAnswer { why: "this Codex cannot turn off its shell, so Actwell does not run it. Update Codex and try again" }
     }
     out
 }
@@ -220,7 +223,7 @@ fn server_names(listed: str) -> Vec<str> fails { NoAnswer } {
     for i in 0..v.len() {
         let name = if v.at_view(i) is .Some(s) { text_at(s, ["name"]) } else { "" }
         if !is_plain_name(name) {
-            fail NoAnswer { why: "the MCP server ${deskmarshal.py.repr(name)} of Codex cannot be turned off for Deskmarshal: rename it in ~/.codex/config.toml" }
+            fail NoAnswer { why: "the MCP server ${actwell.py.repr(name)} of Codex cannot be turned off for Actwell: rename it in ~/.codex/config.toml" }
         }
         out.push(name)
     }
@@ -264,7 +267,7 @@ fn codex_error(e: std.json.Value, model: str) -> str {
     if std.text.contains(raw, "model_not_found") || std.text.contains(raw, "model is not supported") {
         hint = if model.is_empty() { " Check the \"model\" line in ~/.codex/config.toml." } else { " Use chatgpt:default to let Codex choose a model that your plan includes." }
     }
-    "Codex: ${deskmarshal.py.prefix(said, 300)}$hint"
+    "Codex: ${actwell.py.prefix(said, 300)}$hint"
 }
 
 /// The command lines of a tool call: texts only, no empty line, and not too many.
@@ -274,23 +277,49 @@ fn lines_of(arguments: std.json.Value) -> Vec<str> {
     for i in 0..given.len() {
         let text = if given.at_view(i) is .Some(v) { v.as_str() ?? "" } else { "" }
         for part in std.text.split(std.text.replace(text, "\r", "\n"), "\n") {
-            let line = deskmarshal.py.strip(part)
-            if !line.is_empty() && out.len() < MAX_LINES_PER_CALL { out.push(deskmarshal.py.prefix(line, MAX_LINE_CHARS)) }
+            let line = actwell.py.strip(part)
+            if !line.is_empty() && out.len() < MAX_LINES_PER_CALL { out.push(actwell.py.prefix(line, MAX_LINE_CHARS)) }
         }
     }
     out
+}
+
+/// The Codex that `setup chatgpt` downloaded: one that this program was tried with.
+fn own_codex(home: str) -> str {
+    if on_windows() { "$home\\.actwell\\codex\\codex.exe" } else { "$home/.actwell/codex/codex" }
 }
 
 fn stopped() -> NoAnswer { NoAnswer { why: "Codex stopped" } }
 
 /// Start the user's Codex, and check that it is signed in and locked down.
 pub fn Codex.open(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
+    let c = Codex.start(model)?
+    let account = c.account() catch {
+        NoAnswer { why } => {
+            Codex.close(move c)
+            fail NoAnswer { why }
+        }
+    }
+    if account.is_null() {
+        Codex.close(move c)
+        fail NoAnswer { why: SIGN_IN_HINT.clone() }
+    }
+    c
+}
+
+/// Who is signed in, or `.Null`.
+fn Codex.account(mut c: Codex) -> std.json.Value needs { std.sys.Clock } fails { NoAnswer } {
+    value_at(c.request("account/read", object_of([]), 30)?, ["account"])
+}
+
+/// Start the user's Codex, locked down, signed in or not.
+fn Codex.start(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { NoAnswer } {
     let home = std.sys.home_dir() ?? ""
     if home.is_empty() { fail NoAnswer { why: "this account has no home folder" } }
     let .Some(codex) = find_codex(home) else { fail NoAnswer { why: INSTALL_HINT.clone() } }
     let env = codex_env(codex, home)
-    let folder = "$home/.deskmarshal/codex-workdir"
-    for d in ["$home/.deskmarshal", folder.clone()] {
+    let folder = "$home/.actwell/codex-workdir"
+    for d in ["$home/.actwell", folder.clone()] {
         if !(std.sys.Fs.exists(d) catch { _ => false }) {
             std.sys.Fs.create_dir_mode(d, 448) catch { _ => fail NoAnswer { why: "cannot create the folder $d" } }
         }
@@ -313,7 +342,7 @@ pub fn Codex.open(model: str) -> Codex needs { std.sys.Process, std.sys.Fs, std.
     }
     let options = std.sys.SpawnOptions.piped()
     options.stderr = .Null
-    // In Deskmarshal's own process group, so that whatever stops Deskmarshal stops Codex too.
+    // In Actwell's own process group, so that whatever stops Actwell stops Codex too.
     options.own_group = false
     let child = std.sys.spawn_io(command(argv, folder, env), options) catch { _ => fail NoAnswer { why: "$codex does not start" } }
     let c = Codex {
@@ -338,11 +367,9 @@ pub fn Codex.close(move c: Codex) needs { std.sys.Process } {
 }
 
 fn Codex.greet(mut c: Codex, servers: [str]) needs { std.sys.Clock } fails { NoAnswer } {
-    let hello = std.json.decode<std.json.Value>(r#"{"clientInfo":{"name":"deskmarshal","title":"Deskmarshal","version":"0.1.0"},"capabilities":{"experimentalApi":true}}"#) catch { _ => .Null }
+    let hello = std.json.decode<std.json.Value>(r#"{"clientInfo":{"name":"actwell","title":"Actwell","version":"0.1.0"},"capabilities":{"experimentalApi":true}}"#) catch { _ => .Null }
     let _ = c.request("initialize", hello, 30)?
     c.send(object_of([("method", text_value("initialized"))]))?
-    let account = c.request("account/read", object_of([]), 30)?
-    if value_at(account, ["account"]).is_null() { fail NoAnswer { why: SIGN_IN_HINT.clone() } }
     // Turned off is not enough: the running Codex must say so.
     let cursor: std.json.Value = .Null
     for _ in 0..50 {
@@ -357,7 +384,7 @@ fn Codex.greet(mut c: Codex, servers: [str]) needs { std.sys.Clock } fails { NoA
             let known = false
             for s in servers { if s == name { known = true } }
             if !known || value_at(server, ["tools"]).len() > 0 {
-                fail NoAnswer { why: "the MCP server ${deskmarshal.py.repr(name)} of Codex is still on, so Deskmarshal does not use Codex: disable it in ~/.codex/config.toml" }
+                fail NoAnswer { why: "the MCP server ${actwell.py.repr(name)} of Codex is still on, so Actwell does not use Codex: disable it in ~/.codex/config.toml" }
             }
         }
         cursor = value_at(page, ["nextCursor"])
@@ -399,13 +426,13 @@ fn Codex.receive(mut c: Codex, deadline: u64, what: str) -> std.json.Value needs
     }
 }
 
-/// Refuse what Codex asks for: an approval, or a tool that Deskmarshal does not have.
+/// Refuse what Codex asks for: an approval, or a tool that Actwell does not have.
 fn Codex.refuse(mut c: Codex, m: std.json.Value) fails { NoAnswer } {
     let id = value_at(m, ["id"])
     let answer = match text_at(m, ["method"]) {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => ("result", object_of([("decision", text_value("cancel"))])),
         "execCommandApproval" | "applyPatchApproval" => ("result", object_of([("decision", text_value("abort"))])),
-        _ => ("error", object_of([("code", std.json.Value.from_i64(-32601)), ("message", text_value("not supported by Deskmarshal"))])),
+        _ => ("error", object_of([("code", std.json.Value.from_i64(-32601)), ("message", text_value("not supported by Actwell"))])),
     }
     c.send(object_of([("id", id), answer]))?
 }
@@ -438,7 +465,7 @@ pub fn Codex.ask(mut c: Codex, r: Request, on_text: |str| -> bool) needs { std.s
         ("ephemeral", .Bool { value: true }),
         ("dynamicTools", list_of(if r.prose { [] } else { [tool] })),
         ("config", object_of([("web_search", text_value("disabled"))])),
-        ("serviceName", text_value("deskmarshal")),
+        ("serviceName", text_value("actwell")),
         ("cwd", text_value(c.folder)),
     ]
     if !c.model.is_empty() { about.push(("model", text_value(c.model))) }
@@ -495,7 +522,7 @@ fn Codex.follow(mut c: Codex, thread: str, on_text: |str| -> bool) -> bool needs
         if asks {
             if method != "item/tool/call" || text_at(params, ["tool"]) != TOOL_NAME || !text_at(params, ["namespace"]).is_empty() {
                 c.refuse(m)?
-                fail NoAnswer { why: "Codex asked for $method, which Deskmarshal does not allow, so the turn was stopped" }
+                fail NoAnswer { why: "Codex asked for $method, which Actwell does not allow, so the turn was stopped" }
             }
             // The same call can be delivered twice: it runs once.
             let call = text_at(params, ["callId"])
@@ -503,7 +530,7 @@ fn Codex.follow(mut c: Codex, thread: str, on_text: |str| -> bool) -> bool needs
             for k in calls { if k == call { again = true } }
             let lines: Vec<str> = if again { [] } else { lines_of(value_at(params, ["arguments"])) }
             calls.push(call)
-            let said = "Deskmarshal received ${lines.len()} line(s). Each one goes through its safety gate; you will see the result in the next screenshot. End your turn now."
+            let said = "Actwell received ${lines.len()} line(s). Each one goes through its safety gate; you will see the result in the next screenshot. End your turn now."
             c.send(object_of([("id", value_at(m, ["id"])), ("result", object_of([
                 ("success", .Bool { value: true }),
                 ("contentItems", list_of([object_of([("type", text_value("inputText")), ("text", text_value(said))])])),
@@ -523,7 +550,7 @@ fn Codex.follow(mut c: Codex, thread: str, on_text: |str| -> bool) -> bool needs
                 let allowed = false
                 for k in ALLOWED_ITEMS { if k == kind { allowed = true } }
                 if !allowed || (kind == "dynamicToolCall" && text_at(params, ["item", "tool"]) != TOOL_NAME) {
-                    fail NoAnswer { why: "Codex started a $kind step, which Deskmarshal does not allow, so the turn was stopped" }
+                    fail NoAnswer { why: "Codex started a $kind step, which Actwell does not allow, so the turn was stopped" }
                 }
             }
             "item/agentMessage/delta" => chat.push(text_at(params, ["delta"])),

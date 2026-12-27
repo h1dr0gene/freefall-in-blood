@@ -1,6 +1,6 @@
 /// Key names: the ones the brain plans with, their aliases, combinations such as `cmd+shift+t`,
 /// and the macOS key code behind each name.
-namespace deskmarshal.lines
+namespace actwell.lines
 
 /// Every key name, with its macOS virtual key code.
 pub const KEYS: [(str, u16); 88] = [
@@ -74,9 +74,9 @@ pub fn modifier_flags(keys: [str]) -> u64 {
 /// The name the brain uses for a key, or `.None` for an unknown one. On Windows the key called
 /// Delete is forward delete, so `windows_keys` reads it that way.
 pub fn normalize_key(name: str, windows_keys: bool) -> Option<str> {
-    let k = deskmarshal.py.lower(deskmarshal.py.strip(name))
+    let k = actwell.py.lower(actwell.py.strip(name))
     if k.is_empty() { return .None }
-    if deskmarshal.py.len(k) == 1 && is_key(k) { return .Some(k) }
+    if actwell.py.len(k) == 1 && is_key(k) { return .Some(k) }
     if windows_keys && k == "delete" { return .Some("forwarddelete") }
     for a in KEY_ALIASES {
         if a.0 == k { return .Some(a.1.clone()) }
@@ -86,7 +86,7 @@ pub fn normalize_key(name: str, windows_keys: bool) -> Option<str> {
 
 /// `cmd+shift+t` as its three keys, or `.None` when one of them is unknown.
 pub fn parse_combo(combo: str, windows_keys: bool) -> Option<Vec<str>> {
-    let text = deskmarshal.py.strip(combo)
+    let text = actwell.py.strip(combo)
     if text == "+" { return .None }
     let joined = text.replace(" ", "")
     let parts = joined.split("+")

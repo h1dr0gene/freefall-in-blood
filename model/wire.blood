@@ -1,5 +1,5 @@
 /// What is sent to a model's server, and what its events mean. Nothing here uses the network.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// A question to the model.
 pub struct Request {
@@ -25,12 +25,29 @@ fn int(n: i64) -> std.json.Value { std.json.Value.from_i64(n) }
 
 fn yes(b: bool) -> std.json.Value { .Bool { value: b } }
 
-/// The path under the server's address.
-pub fn Api.path(a: Api) -> str {
-    match a {
+/// Where a request goes.
+pub fn Endpoint.url(e: Endpoint) -> str {
+    let path = match e.api {
         .Responses => "/responses",
         .Chat => "/chat/completions",
+        .Messages => "/messages",
+        .Generate => "/models/${e.model}:streamGenerateContent?alt=sse",
     }
+    "${e.base_url}$path"
+}
+
+/// What every request carries besides its body: the key, and the version for Claude.
+pub fn Endpoint.headers(e: Endpoint) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if e.api == .Messages { out.push(("anthropic-version", "2023-06-01")) }
+    if e.key is .Some(k) {
+        out.push(match e.api {
+            .Messages => ("x-api-key", k.clone()),
+            .Generate => ("x-goog-api-key", k.clone()),
+            _ => ("Authorization", "Bearer $k"),
+        })
+    }
+    out
 }
 
 /// The body of the request.
@@ -38,6 +55,8 @@ pub fn Endpoint.body(e: Endpoint, r: Request) -> str {
     match e.api {
         .Responses => e.responses_body(r),
         .Chat => e.chat_body(r),
+        .Messages => e.messages_body(r),
+        .Generate => e.generate_body(r),
     }.encode()
 }
 
@@ -80,14 +99,81 @@ fn Endpoint.chat_body(e: Endpoint, r: Request) -> std.json.Value {
         out.push(("reasoning_effort", text("none")))
         out.push(("think", yes(false)))
     }
-    if e.vendor == "openrouter" { out.push(("reasoning", object([("enabled", yes(false))]))) }
+    if e.vendor == "deepseek" { out.push(("thinking", object([("type", text("disabled"))]))) }
+    if e.vendor == "openrouter" {
+        // Some models must think: then as little as they can, and with room for it.
+        out.push(("reasoning", if e.free_thinking { object([("effort", text("low")), ("exclude", yes(true))]) } else { object([("enabled", yes(false))]) }))
+    }
     object(out)
+}
+
+/// Thinking counts against the length limit of a reply, so a model that thinks gets this much more.
+/// Room that is not used costs nothing.
+const THINKING_ROOM: i64 = 2_048
+
+/// The number after `family` in a model's name, such as 5 in `claude-haiku-5-5`, and the one after it.
+fn version_in(model: str, family: str) -> (i64, i64) {
+    let name = actwell.py.lower(model)
+    let at = std.text.find(name, family) catch { _ => return (0, 0) }
+    let found: Vec<i64> = []
+    let digits: str = ""
+    for c in actwell.py.chars("${name[at + family.len()..]}-") {
+        if c >= 48 && c <= 57 {
+            digits.push(actwell.py.text([c]))
+        } else if !digits.is_empty() {
+            found.push(std.num.parse_i64(digits) ?? 0)
+            digits = ""
+        }
+    }
+    found.push(0)
+    found.push(0)
+    (found[0], found[1])
+}
+
+fn Endpoint.messages_body(e: Endpoint, r: Request) -> std.json.Value {
+    let source = object([("type", text("base64")), ("media_type", text(r.image.kind)), ("data", text(r.image.base64()))])
+    let parts = list([
+        object([("type", text("image")), ("source", source)]),
+        object([("type", text("text")), ("text", text(r.context))]),
+    ])
+    // Claude 5 thinks by itself, some of its models always. Older ones do not, and know no effort.
+    let thinks = version_in(e.model, "claude").0 >= 5
+    let out: Vec<(str, std.json.Value)> = [
+        ("model", text(e.model)),
+        ("max_tokens", int(if thinks { r.max_tokens + THINKING_ROOM } else { r.max_tokens })),
+        ("system", text(r.system)),
+        ("messages", list([object([("role", text("user")), ("content", parts)])])),
+        ("stream", yes(true)),
+    ]
+    if thinks && !e.free_thinking { out.push(("output_config", object([("effort", text("low"))]))) }
+    object(out)
+}
+
+/// The least thinking a Gemini model takes, or `.None` when it is not known.
+fn least_thinking(model: str) -> Option<(str, std.json.Value)> {
+    let (major, minor) = version_in(model, "gemini")
+    if major >= 4 { return .Some(("thinkingLevel", text("low"))) }
+    if major < 2 || !std.text.contains(model, "flash") { return .None }
+    if major == 2 { return .Some(("thinkingBudget", int(0))) }
+    .Some(("thinkingLevel", text(if minor >= 8 { "low" } else { "minimal" })))
+}
+
+fn Endpoint.generate_body(e: Endpoint, r: Request) -> std.json.Value {
+    let picture = object([("mime_type", text(r.image.kind)), ("data", text(r.image.base64()))])
+    let parts = list([object([("inline_data", picture)]), object([("text", text(r.context))])])
+    let config: Vec<(str, std.json.Value)> = [("maxOutputTokens", int(r.max_tokens + THINKING_ROOM))]
+    if !e.free_thinking { if least_thinking(e.model) is .Some(t) { config.push(("thinkingConfig", object([t]))) } }
+    object([
+        ("systemInstruction", object([("parts", list([object([("text", text(r.system))])]))])),
+        ("contents", list([object([("role", text("user")), ("parts", parts)])])),
+        ("generationConfig", object(config)),
+    ])
 }
 
 /// Moonshot's Kimi models refuse any temperature but 1.
 fn wants_unit_temperature(model: str) -> bool {
-    let name = deskmarshal.py.lower(model)
-    for part in std.text.split(deskmarshal.py.lower(model), "/") { name = part.clone() }
+    let name = actwell.py.lower(model)
+    for part in std.text.split(actwell.py.lower(model), "/") { name = part.clone() }
     std.text.starts_with(name, "kimi-")
 }
 
@@ -122,12 +208,48 @@ pub fn error_text(v: std.json.Value) -> str {
 
 /// Read one event.
 pub fn Api.event(a: Api, data: str) -> Event {
-    if deskmarshal.py.strip(data) == "[DONE]" { return .End }
+    if actwell.py.strip(data) == "[DONE]" { return .End }
     let v = std.json.decode<std.json.Value>(data) catch { _ => return .Failed("the server sent a reply that is not valid JSON") }
     match a {
         .Chat => chat_event(v),
         .Responses => responses_event(v),
+        .Messages => messages_event(v),
+        .Generate => generate_event(v),
     }
+}
+
+fn messages_event(v: std.json.Value) -> Event {
+    match member(v, "type").as_str() ?? "" {
+        "content_block_delta" => {
+            let said = member(member(v, "delta"), "text").as_str() ?? ""
+            if said.is_empty() { .Nothing } else { .Text(said) }
+        }
+        "message_delta" => match member(member(v, "delta"), "stop_reason").as_str() ?? "" {
+            "max_tokens" => .Cut(""),
+            "refusal" => .Failed("the model refused to answer"),
+            _ => .Nothing,
+        },
+        "message_stop" => .End,
+        "error" => .Failed(error_text(v)),
+        _ => .Nothing,
+    }
+}
+
+fn generate_event(v: std.json.Value) -> Event {
+    if !member(v, "error").is_null() { return .Failed(error_text(v)) }
+    let blocked = member(member(v, "promptFeedback"), "blockReason").as_str() ?? ""
+    if !blocked.is_empty() { return .Failed("the model refused to answer ($blocked)") }
+    let answer = first(member(v, "candidates"))
+    let parts = member(member(answer, "content"), "parts")
+    let said: str = ""
+    for i in 0..parts.len() {
+        if parts.at_view(i) is .Some(p) {
+            let part = p.to_owned()
+            if !(member(part, "thought").as_bool() ?? false) { said.push(member(part, "text").as_str() ?? "") }
+        }
+    }
+    if member(answer, "finishReason").as_str() == .Some("MAX_TOKENS") { return .Cut(said) }
+    if said.is_empty() { .Nothing } else { .Text(said) }
 }
 
 fn chat_event(v: std.json.Value) -> Event {
@@ -160,10 +282,10 @@ pub fn Endpoint.safe_message(e: Endpoint, message: str) -> str {
     let clean = message.clone()
     if e.key is .Some(k) { if !k.is_empty() { clean = std.text.replace(clean, k, MARK) } }
     let out: str = ""
-    for word in std.text.split(deskmarshal.py.squash(clean), " ") {
+    for word in std.text.split(actwell.py.squash(clean), " ") {
         if !out.is_empty() { out.push(" ") }
         out.push(if std.text.contains(word, "sk-") { MARK } else { word })
     }
-    let kept = deskmarshal.py.prefix(out, 200)
-    if deskmarshal.py.is_printable(kept) { kept } else { deskmarshal.py.repr(kept) }
+    let kept = actwell.py.prefix(out, 200)
+    if actwell.py.is_printable(kept) { kept } else { actwell.py.repr(kept) }
 }

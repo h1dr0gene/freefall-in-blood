@@ -1,6 +1,6 @@
-/// Drawing lines: shapes, ink and the answer card that Deskmarshal shows over the screen.
+/// Drawing lines: shapes, ink and the answer card that Actwell shows over the screen.
 /// `box 10 20 300 40 "Search" color=red` becomes a checked command with its canonical text.
-namespace deskmarshal.lines
+namespace actwell.lines
 
 pub const SHAPES: [str; 15] = [
     "box", "highlight", "circle", "ellipse", "line", "arrow", "stroke", "step", "label", "card",
@@ -96,12 +96,12 @@ fn usage(verb: str) -> str {
 
 /// Split on spaces and commas, keeping a quoted string as one part.
 pub fn draw_tokens(rest: str) -> Vec<str> fails { Bad } {
-    let cs = deskmarshal.py.chars(rest)
+    let cs = actwell.py.chars(rest)
     let n = cs.len()
     let out: Vec<str> = []
     let i: u64 = 0
     while true {
-        while i < n && (deskmarshal.py.is_space(cs[i]) || cs[i] == ',') { i += 1 }
+        while i < n && (actwell.py.is_space(cs[i]) || cs[i] == ',') { i += 1 }
         if i >= n { break }
         let start = i
         let q = cs[i]
@@ -121,9 +121,9 @@ pub fn draw_tokens(rest: str) -> Vec<str> fails { Bad } {
                 }
             }
         } else {
-            while i < n && !(deskmarshal.py.is_space(cs[i]) || cs[i] == ',' || cs[i] == '"' || cs[i] == '\'') { i += 1 }
+            while i < n && !(actwell.py.is_space(cs[i]) || cs[i] == ',' || cs[i] == '"' || cs[i] == '\'') { i += 1 }
         }
-        out.push(deskmarshal.py.text(cs.view_of()[start..i]))
+        out.push(actwell.py.text(cs.view_of()[start..i]))
     }
     out
 }
@@ -133,19 +133,19 @@ fn draw_text(raw: str, verb: str) -> str fails { Bad } {
     let t = unquote(raw)
     if verb == "card" || verb == "answer" {
         let limit = if verb == "card" { MAX_CARD } else { MAX_ANSWER }
-        t = deskmarshal.py.strip(t)
+        t = actwell.py.strip(t)
         if t.is_empty() { fail Bad { reason: "$verb needs text" } }
-        if deskmarshal.py.len(t) > limit { fail Bad { reason: "$verb text longer than $limit chars" } }
+        if actwell.py.len(t) > limit { fail Bad { reason: "$verb text longer than $limit chars" } }
         for c in t.chars() {
-            if !(deskmarshal.py.is_printable_char(c) || c == '\n' || c == '\t') {
+            if !(actwell.py.is_printable_char(c) || c == '\n' || c == '\t') {
                 fail Bad { reason: "$verb text has control characters" }
             }
         }
         t = strip_links(t)
     } else {
-        t = deskmarshal.py.squash(t)
+        t = actwell.py.squash(t)
         if needs_text(verb) && t.is_empty() { fail Bad { reason: "$verb needs text" } }
-        if deskmarshal.py.len(t) > MAX_DRAW_LABEL || !deskmarshal.py.is_printable(t) {
+        if actwell.py.len(t) > MAX_DRAW_LABEL || !actwell.py.is_printable(t) {
             fail Bad { reason: "$verb text must be 1-$MAX_DRAW_LABEL printable chars on one line" }
         }
     }
@@ -183,14 +183,14 @@ fn is_hex_color(s: str) -> bool {
 }
 
 fn color(c: str) -> str fails { Bad } {
-    let low = deskmarshal.py.lower(c)
+    let low = actwell.py.lower(c)
     if one_of(low, COLORS) { return low }
     if !is_hex_color(c) {
-        fail Bad { reason: "unknown color ${deskmarshal.py.repr(c)}: use a name (red, orange, yellow, green, mint, teal...) or #RRGGBB" }
+        fail Bad { reason: "unknown color ${actwell.py.repr(c)}: use a name (red, orange, yellow, green, mint, teal...) or #RRGGBB" }
     }
     // Alpha below 0x40 would draw something nobody can see.
     if c.len() == 9 && c.byte(7) < '4' {
-        fail Bad { reason: "color ${deskmarshal.py.repr(c)} is nearly invisible: alpha at least 40" }
+        fail Bad { reason: "color ${actwell.py.repr(c)} is nearly invisible: alpha at least 40" }
     }
     low
 }
@@ -199,11 +199,11 @@ fn read_options(verb: str, opts: [str], mut a: Args) fails { Bad } {
     for o in opts {
         let at = find_any(o, "=")
         let eq = at < o.len()
-        let key = deskmarshal.py.lower(o[..at])
+        let key = actwell.py.lower(o[..at])
         let value: str = if eq { o[at + 1..] } else { "" }
         if o.starts_with("@") || (key == "id" && eq) {
             let name: str = if o.starts_with("@") { o[1..] } else { value }
-            if !is_id(name) { fail Bad { reason: "bad id ${deskmarshal.py.repr(o)}: 1-24 letters, digits, - or _" } }
+            if !is_id(name) { fail Bad { reason: "bad id ${actwell.py.repr(o)}: 1-24 letters, digits, - or _" } }
             a.set_text("id", name)
         } else if key == "keep" && !eq {
             a.set("keep", .Flag(true))
@@ -215,41 +215,41 @@ fn read_options(verb: str, opts: [str], mut a: Args) fails { Bad } {
             a.set_text("color", key)
         } else if key == "icon" && eq && takes_icon(verb) {
             if !is_icon(value) {
-                fail Bad { reason: "bad icon ${deskmarshal.py.repr(value)}: an SF Symbol name like star.fill" }
+                fail Bad { reason: "bad icon ${actwell.py.repr(value)}: an SF Symbol name like star.fill" }
             }
             if value == "apple.logo" || value == "applelogo" {
-                fail Bad { reason: "icon ${deskmarshal.py.repr(value)} is not allowed: a drawing never wears the system's marks" }
+                fail Bad { reason: "icon ${actwell.py.repr(value)} is not allowed: a drawing never wears the system's marks" }
             }
             a.set_text("icon", value)
         } else if key == "width" && eq && takes_width(verb) {
-            let w = deskmarshal.py.number(value) ?? 0
+            let w = actwell.py.number(value) ?? 0
             if w < 1 || w > MAX_WIDTH { fail Bad { reason: "width must be 1-$MAX_WIDTH" } }
             a.set_int("width", w)
         } else if key == "speed" && eq && (is_ink(verb) || verb == "stroke") {
-            let s = match deskmarshal.py.lower(value) {
+            let s = match actwell.py.lower(value) {
                 "slow" => 300,
                 "normal" => 700,
                 "fast" => 1600,
-                _ => deskmarshal.py.number(value) ?? 0,
+                _ => actwell.py.number(value) ?? 0,
             }
             if s < MIN_SPEED || s > MAX_SPEED {
                 fail Bad { reason: "speed must be slow, normal, fast or $MIN_SPEED-$MAX_SPEED" }
             }
             a.set_int("speed", s)
         } else {
-            fail Bad { reason: "unknown $verb option ${deskmarshal.py.repr(o)}" }
+            fail Bad { reason: "unknown $verb option ${actwell.py.repr(o)}" }
         }
     }
 }
 
 /// The element number in `#12`.
 fn element_token(t: str) -> Option<i64> {
-    let cs = deskmarshal.py.chars(t)
+    let cs = actwell.py.chars(t)
     if cs.len() < 2 || cs.len() > 7 || cs[0] != '#' { return .None }
     for i in 1..cs.len() {
-        if !deskmarshal.py.is_digit(cs[i]) { return .None }
+        if !actwell.py.is_digit(cs[i]) { return .None }
     }
-    .Some(deskmarshal.py.int(cs.view_of()[1..]))
+    .Some(actwell.py.int(cs.view_of()[1..]))
 }
 
 /// Read the shape's coordinates into `a`.
@@ -357,20 +357,20 @@ fn draw_command(verb: str, capitalized: bool, rest: str, raw: str, index: i64, b
     }
     if toks.is_empty() { return .None }
     let first = toks[0].clone()
-    let starts = deskmarshal.py.number(first).is_some() || element_token(first).is_some() || is_quoted(first)
+    let starts = actwell.py.number(first).is_some() || element_token(first).is_some() || is_quoted(first)
         || (verb == "erase" && first.starts_with("@"))
     if !starts {
         if verb != "answer" || capitalized { return .None }
         // `answer The menu is at the top`: the rest is the text.
         let from: u64 = 0
         while from < rest.len() && rest.byte(from) == ':' { from += 1 }
-        let body = deskmarshal.py.strip(rest[from..]).replace("\"", "\\\"")
+        let body = actwell.py.strip(rest[from..]).replace("\"", "\\\"")
         toks = ["\"$body\""]
     }
     let a = Args.new()
     let i: u64 = 0
     if verb == "step" {
-        let .Some(k) = deskmarshal.py.number(first) else { fail Bad { reason: usage(verb) } }
+        let .Some(k) = actwell.py.number(first) else { fail Bad { reason: usage(verb) } }
         if k < 1 || k > MAX_STEP { fail Bad { reason: "step number must be 1-$MAX_STEP" } }
         a.set_int("n", k)
         i = 1
@@ -382,7 +382,7 @@ fn draw_command(verb: str, capitalized: bool, rest: str, raw: str, index: i64, b
         i += 1
     } else {
         while i < toks.len() {
-            let .Some(v) = deskmarshal.py.number(toks[i]) else { break }
+            let .Some(v) = actwell.py.number(toks[i]) else { break }
             numbers.push(v)
             i += 1
         }
@@ -490,7 +490,7 @@ fn draw_to_frame(cmd: Command, width: i64, height: i64) -> Command fails { Bad }
         a.set_int("h", std.num.min(grid_length(from.int("h"), height), height - a.int("y")))
     }
     if a.has("r") {
-        let size = deskmarshal.py.round((width + height).to_f64() / 2.0)
+        let size = actwell.py.round((width + height).to_f64() / 2.0)
         a.set_int("r", grid_length(from.int("r"), size))
     }
     if a.has("pts") {

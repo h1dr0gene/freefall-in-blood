@@ -1,6 +1,6 @@
 /// A command as the mouse and keyboard events that carry it out. Nothing is sent from here: an app
 /// posts these events, and a dry run prints them.
-namespace deskmarshal.act
+namespace actwell.act
 
 /// Pixels of the screenshot in one line of scrolling.
 const SCROLL_PX_PER_LINE: f64 = 40.0
@@ -43,7 +43,7 @@ pub struct CannotPlan { pub why: NoPlan }
 
 pub fn Held.new() -> Held { Held { keys: [], button: .None } }
 
-pub fn Held.flags(h: Held) -> u64 { deskmarshal.lines.modifier_flags(h.keys) }
+pub fn Held.flags(h: Held) -> u64 { actwell.lines.modifier_flags(h.keys) }
 
 /// The held mouse button. An empty name is not one, as in the original.
 pub fn Held.mouse(h: Held) -> Option<str> {
@@ -69,11 +69,11 @@ pub fn Held.describe(h: Held) -> str {
 fn pause(ms: i64) -> Event { Event { kind: "sleep", ms } }
 
 fn key_event(kind: str, key: str, flags: u64) -> Event fails { CannotPlan } {
-    let .Some(code) = deskmarshal.lines.key_code(key) else { fail CannotPlan { why: .Invalid } }
+    let .Some(code) = actwell.lines.key_code(key) else { fail CannotPlan { why: .Invalid } }
     Event { kind: kind.clone(), key: .Some((key.clone(), code)), flags }
 }
 
-fn number(a: deskmarshal.lines.Args, key: str) -> f64 fails { CannotPlan } {
+fn number(a: actwell.lines.Args, key: str) -> f64 fails { CannotPlan } {
     for e in a.items {
         if e.key == key {
             match e.value {
@@ -86,27 +86,27 @@ fn number(a: deskmarshal.lines.Args, key: str) -> f64 fails { CannotPlan } {
     fail CannotPlan { why: .Invalid }
 }
 
-fn words(a: deskmarshal.lines.Args, key: str) -> str fails { CannotPlan } {
+fn words(a: actwell.lines.Args, key: str) -> str fails { CannotPlan } {
     for e in a.items {
         if e.key == key && e.value is .Text(t) { return t.clone() }
     }
     fail CannotPlan { why: .Invalid }
 }
 
-fn button(a: deskmarshal.lines.Args) -> str fails { CannotPlan } {
+fn button(a: actwell.lines.Args) -> str fails { CannotPlan } {
     if a.has("button") { words(a, "button")? } else { "left" }
 }
 
 /// Lines of scrolling, as macOS counts them: negative is down. A small distance is still one line.
 fn scroll_lines(d: f64) -> i64 {
     if d == 0.0 { return 0 }
-    let n = -deskmarshal.py.round(d / SCROLL_PX_PER_LINE)
+    let n = -actwell.py.round(d / SCROLL_PX_PER_LINE)
     if n != 0 { return n }
     if d > 0.0 { -1 } else { 1 }
 }
 
 /// The events of one command. `hold` and `release` change `held`.
-pub fn plan(verb: str, a: deskmarshal.lines.Args, mapping: Option<Mapping>, mut held: Held) -> Vec<Event> fails { CannotPlan } {
+pub fn plan(verb: str, a: actwell.lines.Args, mapping: Option<Mapping>, mut held: Held) -> Vec<Event> fails { CannotPlan } {
     match verb {
         "move" | "click" | "double" | "scroll" | "drag" => {
             let .Some(m) = mapping else { fail CannotPlan { why: .NoMapping } }
@@ -131,7 +131,7 @@ pub fn plan(verb: str, a: deskmarshal.lines.Args, mapping: Option<Mapping>, mut 
     }
 }
 
-fn point(verb: str, a: deskmarshal.lines.Args, m: Mapping, held: Held) -> Vec<Event> fails { CannotPlan } {
+fn point(verb: str, a: actwell.lines.Args, m: Mapping, held: Held) -> Vec<Event> fails { CannotPlan } {
     let flags = held.flags()
     if verb == "drag" { return drag(a, m, flags)? }
     let p = m.to_global(number(a, "x")?, number(a, "y")?)
@@ -160,7 +160,7 @@ fn point(verb: str, a: deskmarshal.lines.Args, m: Mapping, held: Held) -> Vec<Ev
     }
 }
 
-fn drag(a: deskmarshal.lines.Args, m: Mapping, flags: u64) -> Vec<Event> fails { CannotPlan } {
+fn drag(a: actwell.lines.Args, m: Mapping, flags: u64) -> Vec<Event> fails { CannotPlan } {
     let p = m.to_global(number(a, "x1")?, number(a, "y1")?)
     let q = m.to_global(number(a, "x2")?, number(a, "y2")?)
     let out: Vec<Event> = [
@@ -184,14 +184,14 @@ fn press(keys: [str], already: u64) -> Vec<Event> fails { CannotPlan } {
     let down = already
     let modifiers: Vec<str> = []
     for k in keys {
-        if deskmarshal.lines.is_modifier(k) {
+        if actwell.lines.is_modifier(k) {
             modifiers.push(k.clone())
-            down |= deskmarshal.lines.modifier_flags([k.clone()])
+            down |= actwell.lines.modifier_flags([k.clone()])
             out.push(key_event("key_down", k, down)?)
         }
     }
     for k in keys {
-        if !deskmarshal.lines.is_modifier(k) {
+        if !actwell.lines.is_modifier(k) {
             out.push(key_event("key_down", k, down)?)
             out.push(key_event("key_up", k, down)?)
         }
@@ -199,13 +199,13 @@ fn press(keys: [str], already: u64) -> Vec<Event> fails { CannotPlan } {
     let left = modifiers.len()
     while left > 0 {
         left -= 1
-        down = (down & ~deskmarshal.lines.modifier_flags([modifiers[left].clone()])) | already
+        down = (down & ~actwell.lines.modifier_flags([modifiers[left].clone()])) | already
         out.push(key_event("key_up", modifiers[left], down)?)
     }
     out
 }
 
-fn hold(a: deskmarshal.lines.Args, mut held: Held) -> Vec<Event> fails { CannotPlan } {
+fn hold(a: actwell.lines.Args, mut held: Held) -> Vec<Event> fails { CannotPlan } {
     let key = words(a, "key")?
     if key == "mouse" {
         if held.mouse() is .Some(_) { return [] }
@@ -288,7 +288,7 @@ pub fn Event.describe(e: Event) -> str {
         }
         "scroll" => "scroll(${place_text(e.at)} dx=${e.dx} dy=${e.dy})",
         "unicode" => {
-            let n = if e.text is .Some(t) { deskmarshal.py.len(t) } else { 0 }
+            let n = if e.text is .Some(t) { actwell.py.len(t) } else { 0 }
             "unicode($n char${if n == 1 { "" } else { "s" }})"
         }
         _ => "sleep(${e.ms}ms)",

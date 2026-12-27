@@ -1,5 +1,5 @@
 /// The model behind a task: a server that takes OpenAI's requests, or the user's ChatGPT plan.
-namespace deskmarshal.model
+namespace actwell.model
 
 /// One server, or one running Codex.
 pub struct Brain {
@@ -14,11 +14,15 @@ fn plan_model(spec: str) -> Option<str> {
 }
 
 /// The way this model points at the screen.
-pub fn spec_space(spec: str) -> deskmarshal.lines.Space {
+pub fn spec_space(spec: str) -> actwell.lines.Space {
     // Codex may choose the model itself, and the original asks it for pixels.
     if plan_model(spec) is .Some(_) { return .Pixels }
     let at = std.text.find(spec, ":") catch { _ => return .Pixels }
-    model_space(spec[at + 1..])
+    // Asked for pixels, DeepSeek often misses. Gemini's own models all point on the grid.
+    match spec[0..at].clone() {
+        "deepseek" | "gemini" => .Grid,
+        _ => model_space(if at + 1 == spec.len() { usual_model(spec[0..at]) } else { spec[at + 1..].clone() }),
+    }
 }
 
 pub fn Brain.open(spec: str, base_url: str) -> Brain

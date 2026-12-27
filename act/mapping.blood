@@ -3,7 +3,7 @@
 /// The model sees a smaller picture of one display. Input events want points of the whole desktop:
 /// the origin is the top left of the main display, y goes down, and another display is offset by
 /// its own origin, which can be negative.
-namespace deskmarshal.act
+namespace actwell.act
 
 @derive(Copy)
 pub struct Place {
@@ -37,11 +37,11 @@ pub fn Mapping.to_global(m: Mapping, x: f64, y: f64) -> Place {
 }
 
 /// The pixel of the screenshot that shows a place, or `.None` when it is on another display.
-pub fn Mapping.to_shot(m: Mapping, x: f64, y: f64) -> Option<deskmarshal.lines.Point> {
+pub fn Mapping.to_shot(m: Mapping, x: f64, y: f64) -> Option<actwell.lines.Point> {
     let lx = x - m.origin_x
     let ly = y - m.origin_y
     if !(lx >= 0.0 && lx < m.width_pt && ly >= 0.0 && ly < m.height_pt) { return .None }
-    .Some(deskmarshal.lines.Point {
+    .Some(actwell.lines.Point {
         x: (lx * m.shot_w.to_f64() / m.width_pt).to_i64(),
         y: (ly * m.shot_h.to_f64() / m.height_pt).to_i64(),
     })

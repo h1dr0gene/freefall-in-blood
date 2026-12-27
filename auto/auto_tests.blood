@@ -1,7 +1,7 @@
-namespace deskmarshal.auto
+namespace actwell.auto
 
-fn screen() -> deskmarshal.act.Mapping {
-    deskmarshal.act.Mapping { shot_w: 1280, shot_h: 800, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
+fn screen() -> actwell.act.Mapping {
+    actwell.act.Mapping { shot_w: 1280, shot_h: 800, origin_x: 0.0, origin_y: 0.0, width_pt: 1440.0, height_pt: 900.0 }
 }
 
 test "a script prints the screen, then the lines with their pauses" {

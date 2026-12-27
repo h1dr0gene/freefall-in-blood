@@ -18,8 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SelfTest.run(runner: runner, folder: folder)
             return
         }
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Deskmarshal"
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 600), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Actwell"
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: MainView(runner: runner))
         window.center()
@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.unhide(nil)
             show()
         }
-        // Events that Deskmarshal posts go through its panel, to what is under it.
+        // Events that Actwell posts go through its panel, to what is under it.
         runner.onPosting = { [self] on in panel.ignoresMouseEvents = on }
         runner.objectWillChange.receive(on: DispatchQueue.main).sink { [self] in
             guard runner.isBusy else { return }
@@ -63,12 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ring.orderOut(nil)
             }
         }.store(in: &watching)
-        // Esc stops a task from anywhere, unless Deskmarshal pressed it.
+        // Esc stops a task from anywhere, unless Actwell pressed it.
         let stopOnEsc: (NSEvent) -> Void = { [self] e in
             if e.keyCode == 53, !InputPoster.isOurs(e.cgEvent) { runner.stop() }
         }
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: stopOnEsc))
-        // A model cannot press Allow or change the settings: Deskmarshal's windows ignore its events.
+        // A model cannot press Allow or change the settings: Actwell's windows ignore its events.
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel]) { e in
             if InputPoster.isOurs(e.cgEvent) { return nil }
             if e.type == .keyDown { stopOnEsc(e) }
@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.submenu = menu
             bar.addItem(item)
         }
-        add("Deskmarshal", [(t("Hide Deskmarshal", "Masquer Deskmarshal"), #selector(NSApplication.hide(_:)), "h"), (t("Quit Deskmarshal", "Quitter Deskmarshal"), #selector(NSApplication.terminate(_:)), "q")])
+        add("Actwell", [(t("Hide Actwell", "Masquer Actwell"), #selector(NSApplication.hide(_:)), "h"), (t("Quit Actwell", "Quitter Actwell"), #selector(NSApplication.terminate(_:)), "q")])
         add(t("Edit", "Édition"), [
             (t("Undo", "Annuler"), Selector(("undo:")), "z"), (t("Cut", "Couper"), #selector(NSText.cut(_:)), "x"),
             (t("Copy", "Copier"), #selector(NSText.copy(_:)), "c"), (t("Paste", "Coller"), #selector(NSText.paste(_:)), "v"),

@@ -1,6 +1,6 @@
-/// The user's automations: one folder each in `~/.deskmarshal/automations`, with an
+/// The user's automations: one folder each in `~/.actwell/automations`, with an
 /// `automation.json`, and a `SKILL.md` for an agent or a `main.blood` to run.
-namespace deskmarshal.auto
+namespace actwell.auto
 
 @derive(Copy, Eq)
 pub enum Kind {
@@ -38,13 +38,13 @@ pub struct NoAutomation { pub why: str }
 pub fn root() -> str needs { std.sys.Env } fails { NoAutomation } {
     let home = std.sys.home_dir() ?? ""
     if home.is_empty() { fail NoAutomation { why: "there is no home folder" } }
-    "$home/.deskmarshal/automations"
+    "$home/.actwell/automations"
 }
 
 /// A folder name from a name that a person typed.
 pub fn slug_of(name: str) -> str {
     let out: str = ""
-    for c in deskmarshal.py.chars(deskmarshal.py.lower(name)) {
+    for c in actwell.py.chars(actwell.py.lower(name)) {
         let plain = match c {
             0xE0 | 0xE1 | 0xE2 | 0xE4 => 'a',
             0xE8 | 0xE9 | 0xEA | 0xEB => 'e',
@@ -54,13 +54,13 @@ pub fn slug_of(name: str) -> str {
             0xE7 => 'c',
             _ => c,
         }
-        if deskmarshal.py.is_ascii_alnum(plain) {
-            out.push(deskmarshal.py.text([plain]))
+        if actwell.py.is_ascii_alnum(plain) {
+            out.push(actwell.py.text([plain]))
         } else if !out.is_empty() && !std.text.ends_with(out, "-") {
             out.push("-")
         }
     }
-    out = deskmarshal.py.prefix(out, 48)
+    out = actwell.py.prefix(out, 48)
     while std.text.ends_with(out, "-") { out = out[0..out.len() - 1].clone() }
     if out.is_empty() { "automation" } else { out }
 }
@@ -68,8 +68,8 @@ pub fn slug_of(name: str) -> str {
 /// Whether this can be the name of an automation's folder, so that no other file is ever read.
 fn is_slug(s: str) -> bool {
     if s.is_empty() || s.len() > 60 { return false }
-    for c in deskmarshal.py.chars(s) {
-        if !deskmarshal.py.is_ascii_alnum(c) && c != '-' { return false }
+    for c in actwell.py.chars(s) {
+        if !actwell.py.is_ascii_alnum(c) && c != '-' { return false }
     }
     true
 }
@@ -121,7 +121,7 @@ fn text_of(v: std.json.Value, key: str) -> str {
 
 /// The automation in the folder `slug`.
 pub fn load(slug: str) -> Automation needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
-    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${deskmarshal.py.repr(slug)}" } }
+    if !is_slug(slug) { fail NoAutomation { why: "there is no automation called ${actwell.py.repr(slug)}" } }
     let folder = "${root()?}/$slug"
     let text = std.sys.Fs.read_text("$folder/automation.json") catch { _ => fail NoAutomation { why: "there is no automation called \"$slug\"" } }
     let v = std.json.decode<std.json.Value>(text) catch { _ => .Null }
@@ -165,37 +165,85 @@ fn find_blood() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     .None
 }
 
-/// What a script may do on a Mac: print. No file can be written, nothing of the user read, no network,
-/// and no other program started. The last rule that matches wins.
+/// What a script may do on a Mac: print. Everything is refused but the program itself and what macOS
+/// lets each of its own command line tools read. The last rule that matches wins.
 const MAC_RULES: str = r#"(version 1)
-(allow default)
+(deny default)
+(import "bsd.sb")
 (deny network*)
+(deny mach-lookup)
 (deny file-write*)
-(deny file-read* (subpath (param "HOME")))
 (allow file-read* (literal (param "SCRIPT")))
-(allow file-read-metadata)
-(deny process-fork)
-(deny process-exec*)
+(allow file-read-metadata (path-ancestors (param "SCRIPT")))
 (allow process-exec (literal (param "SCRIPT")))
-(deny appleevent-send)
-(deny signal)
 "#
 
-/// The command that runs the compiled script `program` shut away from the rest of the computer. The
-/// script says itself what it needs, and anyone can edit it, so its own words are not enough.
-fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+/// What compiling a script may do on a Mac: read macOS, Apple's command line tools and Blood, and write
+/// in the script's own build folders. Nothing of the user is read, and there is no network.
+const MAC_BUILD_RULES: str = r#"(version 1)
+(deny default)
+(import "bsd.sb")
+(allow process-fork)
+(allow process-exec* file-read*
+    (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/Library/Developer")
+    (subpath "/Applications/Xcode.app") (regex #"^/Applications/Xcode[^/]*\.app") (subpath "/opt/homebrew/Cellar")
+    (subpath "/private/var/db") (subpath "/private/var/select") (subpath (param "TOOLS")))
+(allow file-read-metadata (path-ancestors (param "TOOLS")) (path-ancestors (param "FOLDER")))
+(allow file-read* file-write* (subpath (param "FOLDER")) (subpath (param "OWN")))
+(allow sysctl-read)
+(allow signal (target self))
+(deny network*)
+"#
+
+/// The parts of a Linux sandbox that every program needs.
+const BOX: [str; 13] = [
+    "--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/lib", "/lib", "--ro-bind-try",
+    "/lib64", "/lib64", "--proc",
+]
+
+/// The command that compiles `folder` shut away from the rest of the computer: the compiler reads a
+/// text that anyone can edit. The program is then `folder/program`. The compiler's own files go beside
+/// `folder`, because Blood refuses to keep them inside a package.
+fn shut_away_build(blood: str, folder: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation } {
+    let real = std.sys.Fs.resolve(blood) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
+    let tools = std.path.parent(real) catch { _ => fail NoAutomation { why: "cannot read $blood" } }
+    let own = if std.os.target() == .MacOs { "$folder-home" } else { "/tmp/home" }
     let words: Vec<str> = []
-    let tool: str = ""
     if std.os.target() == .MacOs {
-        tool = "/usr/bin/sandbox-exec"
-        let home = std.sys.home_dir() ?? "/Users"
-        home = std.sys.Fs.resolve(home) catch { _ => home.clone() }
-        for w in ["-D", "HOME=$home", "-D", "SCRIPT=$program", "-p", MAC_RULES, program.clone()] { words.push(w.clone()) }
+        // Homebrew keeps what Blood needs beside its `bin`.
+        if std.text.ends_with(tools, "/bin") && std.text.contains(tools, "/Cellar/") { tools = std.path.parent(tools) ?? tools }
+        make_folder(own)?
+        for w in ["-D", "TOOLS=$tools", "-D", "FOLDER=$folder", "-D", "OWN=$own", "-p", MAC_BUILD_RULES, real.clone(), "build", "--release", "-o", "$folder/program"] { words.push(w.clone()) }
     } else {
-        tool = "/usr/bin/bwrap"
-        for w in ["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
-            "--proc", "/proc", "--dev", "/dev", "--ro-bind", program.clone(), "/script", "/script"] { words.push(w.clone()) }
+        for w in BOX { words.push(w.clone()) }
+        for w in ["/proc", "--dev", "/dev", "--symlink", "usr/bin", "/bin", "--tmpfs", "/tmp", "--dir", "/tmp/home", "--ro-bind", tools.clone(), "/tools", "--bind", folder.clone(), "/build",
+            "--chdir", "/build", "/tools/${real[tools.len() + 1..]}", "build", "--release", "-o", "/build/program"] { words.push(w.clone()) }
     }
+    let cmd = box(words)?
+    std.sys.in_dir(mut cmd, folder)
+    std.sys.timeout(mut cmd, 60_000_000_000)
+    let env: Vec<str> = ["HOME=$own", "TMPDIR=$own", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+    if std.os.target() == .MacOs {
+        // `/usr/bin/clang` only looks for the real one, in ways that the sandbox refuses.
+        env.push("BLOOD_CC=${xcrun(["--find", "clang"])?}")
+        env.push("SDKROOT=${xcrun(["--sdk", "macosx", "--show-sdk-path"])?}")
+    }
+    cmd.env = .Some(env)
+    cmd
+}
+
+/// Ask Apple's tools where something is.
+fn xcrun(words: [str]) -> str needs { std.sys.Process } fails { NoAutomation } {
+    let cmd = std.sys.command("/usr/bin/xcrun")
+    for w in words { std.sys.arg(mut cmd, w) }
+    std.sys.timeout(mut cmd, 20_000_000_000)
+    let done = std.sys.Process.run(cmd) catch { _ => fail NoAutomation { why: "Blood needs Apple's command line tools: run xcode-select --install" } }
+    actwell.py.strip(done.stdout)
+}
+
+/// The tool that shuts a program away, with these arguments. Without it, nothing runs.
+fn box(words: [str]) -> std.sys.Command needs { std.sys.Fs } fails { NoAutomation } {
+    let tool = if std.os.target() == .MacOs { "/usr/bin/sandbox-exec" } else { "/usr/bin/bwrap" }
     if !(std.sys.Fs.exists(tool) catch { _ => false }) {
         fail NoAutomation { why: "this automation is a program, and it only runs shut away from your files: $tool is missing (on Linux, install bubblewrap)" }
     }
@@ -204,28 +252,37 @@ fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } 
     cmd
 }
 
-/// The lines that a script prints. One that the user rewrote is compiled and run, without Deskmarshal's
+/// The command that runs the compiled script `program` shut away from the rest of the computer. The
+/// script says itself what it needs, and anyone can edit it, so its own words are not enough.
+fn shut_away(program: str) -> std.sys.Command needs { std.sys.Fs, std.sys.Env } fails { NoAutomation } {
+    let words: Vec<str> = []
+    if std.os.target() == .MacOs {
+        for w in ["-D", "SCRIPT=$program", "-p", MAC_RULES, program.clone()] { words.push(w.clone()) }
+    } else {
+        for w in BOX { words.push(w.clone()) }
+        for w in ["/proc", "--dev", "/dev", "--ro-bind", program.clone(), "/script", "/script"] { words.push(w.clone()) }
+    }
+    box(words)?
+}
+
+/// The lines that a script prints. One that the user rewrote is compiled and run, without Actwell's
 /// environment, which may hold a key.
 pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAutomation, NotPlayable } {
     if printed_by(a.body()?) is .Some(lines) { return read_output(lines)? }
     let .Some(blood) = find_blood() else {
         fail NoAutomation { why: "the code of this automation was changed, so it must be compiled, and Blood is not installed: see https://github.com/anomalyco/blood#readme" }
     }
-    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Deskmarshal cannot shut such a program away on Windows yet: only its steps can be edited" } }
-    // The compiler wants a package.
+    if std.os.target() == .Windows { fail NoAutomation { why: "the code of this automation was changed, and Actwell cannot shut such a program away on Windows yet: only its steps can be edited" } }
+    // The compiler wants a package. Nothing is kept from the last time.
     let folder = "${a.folder}/build"
+    for old in [folder.clone(), "$folder-home"] { std.sys.Fs.remove_tree(old) catch { _ => {} } }
     make_folder(folder)?
     folder = std.sys.Fs.resolve(folder) catch { _ => fail NoAutomation { why: "cannot read ${a.folder}" } }
     write("$folder/package.blood", "Package {\n    name: \"script\"\n    version: \"0.0.0\"\n    entry: \"script.main\"\n}\n")?
     write("$folder/main.blood", "namespace script\n\n${a.body()?}")?
     let program = "$folder/program"
-    let build = std.sys.command(blood)
-    for w in ["build", "--release", "-o", program.clone()] { std.sys.arg(mut build, w) }
-    std.sys.in_dir(mut build, folder)
-    std.sys.timeout(mut build, 60_000_000_000)
-    build.env = .Some(["HOME=${std.sys.home_dir() ?? ""}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"])
-    let _ = std.sys.Process.run(build) catch {
-        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
+    let _ = std.sys.Process.run(shut_away_build(blood, folder)?) catch {
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script does not compile: ${actwell.py.prefix(actwell.py.strip(output.stderr), 600)}" },
         _ => fail NotPlayable { why: "the script did not compile, or took more than a minute" },
     }
     let cmd = shut_away(program)?
@@ -233,7 +290,7 @@ pub fn Automation.output(a: Automation) -> Playable needs { std.sys.Fs, std.sys.
     std.sys.timeout(mut cmd, 60_000_000_000)
     cmd.env = .Some(["PATH=/usr/bin:/bin"])
     let done = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${deskmarshal.py.prefix(deskmarshal.py.strip(output.stderr), 600)}" },
+        std.sys.Nonzero { output } => fail NotPlayable { why: "the script failed, or tried something that a script may not do: ${actwell.py.prefix(actwell.py.strip(output.stderr), 600)}" },
         _ => fail NotPlayable { why: "the script did not run, or took more than a minute" },
     }
     read_output(done.stdout)?
