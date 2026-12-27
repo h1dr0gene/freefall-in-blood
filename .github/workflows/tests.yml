@@ -150,6 +150,24 @@ jobs:
           sudo apt-get install -y -qq ./Actwell-Linux.deb desktop-file-utils
           desktop-file-validate /usr/share/applications/actwell.desktop
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence /opt/actwell/Actwell'
+      - name: Install it as INSTALL.md says for another Linux, and try it
+        if: runner.os == 'Linux'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get remove -y -qq actwell
+          [ ! -e /opt/actwell/Actwell ]
+          folder="$RUNNER_TEMP/another linux"
+          mkdir "$folder"
+          tar xzf Actwell-Linux.tar.gz -C "$folder"
+          "$folder/Actwell/install.sh"
+          entry="$HOME/.local/share/applications/actwell.desktop"
+          desktop-file-validate "$entry"
+          [ -s "$(sed -n 's/^Icon=//p' "$entry")" ]
+          # What the menu starts, and not a path of ours.
+          app="$(sed -n 's/^Exec="\(.*\)"$/\1/p' "$entry")"
+          [ "$app" = "$folder/Actwell/Actwell" ]
+          export app
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c 'openbox & sleep 1; tools/try_desktop_app.sh evidence/tar "$app"'
       - name: Install it as a user does on Windows, and try it
         if: runner.os == 'Windows'
         timeout-minutes: 6
@@ -220,8 +238,24 @@ jobs:
           done
           for file in Actwell-Mac.dmg Actwell-Windows-Setup.exe Actwell-Linux.deb Actwell-Linux.tar.gz; do [ -s "$file" ] || { echo "$file is missing"; exit 1; }; done
           { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum Actwell-* evidence-Actwell-*.zip; } | tee SHA256SUMS
-          printf 'Actwell for Mac, Windows and Linux.\n\nHow to install it: https://github.com/%s/blob/%s/INSTALL.md\n\nThe apps are not signed: macOS and Windows warn before they open them. SHA256SUMS says from which commit they are, and the evidence files hold what the tests saw.\n' "$GH_REPO" "$GITHUB_SHA" > notes.md
+          # The links of this version, and not of the latest one: this page stays true after the next.
+          files="https://github.com/$GH_REPO/releases/download/$tag"
+          cat > notes.md <<END
+          Actwell for Mac, Windows and Linux.
+
+          - [Mac]($files/Actwell-Mac.dmg)
+          - [Windows]($files/Actwell-Windows-Setup.exe)
+          - [Ubuntu and Debian]($files/Actwell-Linux.deb)
+          - [Another Linux]($files/Actwell-Linux.tar.gz)
+
+          Download your file here, then follow [the guide of this version](https://github.com/$GH_REPO/blob/$GITHUB_SHA/INSTALL.md) from its step 2.
+
+          The apps are not signed: macOS and Windows warn before they open them. To check a file, compare its SHA-256 with the one in [SHA256SUMS]($files/SHA256SUMS), which also says from which commit it is. The evidence files hold what the tests saw.
+          END
           # Nobody sees a draft: a person looks at it, then publishes it on the releases page.
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Actwell $VERSION" --notes-file notes.md Actwell-* evidence-Actwell-*.zip SHA256SUMS
-          [ "$(gh release view "$tag" --json assets --jq '.assets | length')" = 8 ] || { echo "some files did not arrive: the draft stays hidden"; exit 1; }
+          # What GitHub holds now is what the tests made: the same names, and the same content.
+          gh release download "$tag" -D sent
+          names="$(ls Actwell-* evidence-Actwell-*.zip SHA256SUMS)"
+          [ "$(ls sent)" = "$names" ] && cmp SHA256SUMS sent/SHA256SUMS && (cd sent && sha256sum --strict -c SHA256SUMS) || { echo "the files of the draft are not the tested ones: do not publish it"; exit 1; }
           echo "The draft of $tag is ready. To publish it: https://github.com/$GH_REPO/releases" | tee -a "$GITHUB_STEP_SUMMARY"
