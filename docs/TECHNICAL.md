@@ -30,7 +30,8 @@ screenshots, post the events and show the windows. Everything is decided in Bloo
 
 ## Check a download
 
-Each [version](https://github.com/h1dr0gene/freefall-in-blood/releases/latest) has a `SHA256SUMS` file. It names
+Each [version](https://github.com/h1dr0gene/freefall-in-blood/releases) has a `SHA256SUMS` file. Use the one on the
+page of the version that you downloaded: the links of the guides give the latest one. It names
 the commit that the apps were built from and the run that tested them, and the `evidence` files hold what the
 tests saw. Compare the code that this prints with the one for your file, in capitals or not:
 

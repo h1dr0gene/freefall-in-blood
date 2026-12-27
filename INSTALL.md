@@ -9,6 +9,9 @@
 This test version is not signed, so your computer cannot check who made it. Only use the download links on
 this page. You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
 
+The download links here always give the latest version. If you come from the page of one version, download the
+file on that page instead, then follow the steps from number 2.
+
 ## Mac
 
 You need a Mac with an Apple chip (M1 or later) and macOS 15 or later. To check, open the Apple menu >

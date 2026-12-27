@@ -10,6 +10,9 @@ Cette version de test n'est pas signée : ton ordinateur ne peut pas vérifier q
 seulement les liens de cette page. Tu peux aussi [vérifier le fichier](docs/TECHNICAL.md#check-a-download)
 avant de l'ouvrir (en anglais).
 
+Les liens de téléchargement donnent toujours la dernière version. Si tu viens de la page d'une version précise,
+télécharge plutôt le fichier de cette page, puis suis les étapes à partir du numéro 2.
+
 ## Mac
 
 Il faut un Mac avec une puce Apple (M1 ou plus récent) et macOS 15 ou plus. Pour vérifier, ouvre le menu
