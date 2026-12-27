@@ -7,11 +7,11 @@
 3. [Essaie une première tâche](#essaie-une-première-tâche)
 
 Cette version de test n'est pas signée : ton ordinateur ne peut pas vérifier qui l'a faite. Utilise
-seulement les liens de cette page. Tu peux aussi [vérifier le fichier](docs/TECHNICAL.md#check-a-download)
+seulement les liens de ce guide ou de la [page officielle des versions](https://github.com/h1dr0gene/freefall-in-blood/releases). Tu peux aussi [vérifier le fichier](docs/TECHNICAL.md#check-a-download)
 avant de l'ouvrir (en anglais).
 
 Les liens de téléchargement donnent toujours la dernière version. Si tu viens de la page d'une version précise,
-télécharge plutôt le fichier de cette page, puis suis les étapes à partir du numéro 2.
+télécharge plutôt le fichier là-bas, puis suis les étapes à partir du numéro 2.
 
 ## Mac
 

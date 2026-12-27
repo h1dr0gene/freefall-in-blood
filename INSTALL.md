@@ -6,11 +6,11 @@
 2. [Choose your AI](#choose-your-ai)
 3. [Try a first task](#try-a-first-task)
 
-This test version is not signed, so your computer cannot check who made it. Only use the download links on
-this page. You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
+This test version is not signed, so your computer cannot check who made it. Only use the download
+links here or on the [official page of the versions](https://github.com/h1dr0gene/freefall-in-blood/releases). You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
 
 The download links here always give the latest version. If you come from the page of one version, download the
-file on that page instead, then follow the steps from number 2.
+file from there instead, then follow the steps from number 2.
 
 ## Mac
 
