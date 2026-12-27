@@ -54,15 +54,17 @@ On Ubuntu 24.04, choose "Ubuntu on Xorg" with the gear on the sign-in screen. Xf
 
 **Another Linux**
 
-Open a terminal, and paste this:
+1. [Download Actwell for another Linux](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz).
+2. Open a terminal in the folder of the file, and paste this:
 
-```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz
-tar xzf Actwell-Linux.tar.gz
-Actwell/install.sh
-```
+   ```sh
+   tar xzf Actwell-Linux.tar.gz
+   Actwell/install.sh
+   ```
 
-Actwell is now in your applications menu. Keep the `Actwell` folder where it is.
+3. Open **Actwell** from your applications menu. Keep the `Actwell` folder where it is.
+
+To run a saved task whose code you changed, also install `bubblewrap` with your software manager.
 
 ## Choose your AI
 

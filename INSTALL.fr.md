@@ -57,15 +57,18 @@ marche directement.
 
 **Un autre Linux**
 
-Ouvre un terminal, et colle ceci :
+1. [Télécharge Actwell pour un autre Linux](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz).
+2. Ouvre un terminal dans le dossier du fichier, et colle ceci :
 
-```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz
-tar xzf Actwell-Linux.tar.gz
-Actwell/install.sh
-```
+   ```sh
+   tar xzf Actwell-Linux.tar.gz
+   Actwell/install.sh
+   ```
 
-Actwell est maintenant dans ton menu des applications. Laisse le dossier `Actwell` à sa place.
+3. Ouvre **Actwell** depuis ton menu des applications. Laisse le dossier `Actwell` à sa place.
+
+Pour relancer une tâche gardée dont tu as changé le code, installe aussi `bubblewrap` avec ton gestionnaire de
+logiciels.
 
 ## Choisis ton IA
 
