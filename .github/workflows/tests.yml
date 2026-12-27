@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Publish this version for everybody, such as 0.2.0. Empty to only test.
+        description: Prepare a draft of this version, such as 0.2.0. Empty to only test.
         type: string
         default: ""
 permissions:
@@ -189,9 +189,9 @@ jobs:
             evidence
   # Together, so that the three apps are always the same version.
   publish:
-    name: Publish a version
+    name: Prepare a version
     needs: [blood-linux, blood-mac, desktop-app, mac-app]
-    # Only when a person starts it and names a version. A push never publishes.
+    # Only when a person starts it and names a version. It stops at a draft.
     if: github.event_name == 'workflow_dispatch' && inputs.version != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/reecriture-coeur')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -205,11 +205,14 @@ jobs:
       VERSION: ${{ inputs.version }}
       APPS: Linux Windows Mac
     steps:
-      - name: Put the apps in a new version
+      - name: Put the apps in a draft
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "a version is three numbers, such as 0.2.0"; exit 1; }
           tag="v$VERSION"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag exists already: choose the next number"; exit 1; fi
+          # A tag left without a version would keep its old commit.
+          taken=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          if [ -n "$taken" ]; then echo "the tag $tag exists already, on $taken"; exit 1; fi
           for app in $APPS; do
             gh run download "$GITHUB_RUN_ID" -n "$app-app" -D "$app"
             (cd "$app" && zip -qr "../evidence-Actwell-$app.zip" evidence)
@@ -218,7 +221,7 @@ jobs:
           for file in Actwell-Mac.dmg Actwell-Windows-Setup.exe Actwell-Linux.deb Actwell-Linux.tar.gz; do [ -s "$file" ] || { echo "$file is missing"; exit 1; }; done
           { echo "# commit $GITHUB_SHA, run $GITHUB_RUN_ID"; sha256sum Actwell-* evidence-Actwell-*.zip; } | tee SHA256SUMS
           printf 'Actwell for Mac, Windows and Linux.\n\nHow to install it: https://github.com/%s/blob/%s/INSTALL.md\n\nThe apps are not signed: macOS and Windows warn before they open them. SHA256SUMS says from which commit they are, and the evidence files hold what the tests saw.\n' "$GH_REPO" "$GITHUB_SHA" > notes.md
-          # Nobody sees it before every file is there.
+          # Nobody sees a draft: a person looks at it, then publishes it on the releases page.
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Actwell $VERSION" --notes-file notes.md Actwell-* evidence-Actwell-*.zip SHA256SUMS
           [ "$(gh release view "$tag" --json assets --jq '.assets | length')" = 8 ] || { echo "some files did not arrive: the draft stays hidden"; exit 1; }
-          gh release edit "$tag" --draft=false --latest
+          echo "The draft of $tag is ready. To publish it: https://github.com/$GH_REPO/releases" | tee -a "$GITHUB_STEP_SUMMARY"
