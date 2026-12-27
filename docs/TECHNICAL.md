@@ -30,10 +30,9 @@ screenshots, post the events and show the windows. Everything is decided in Bloo
 
 ## Check a download
 
-The [test version](https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview) has one
-`SHA256SUMS` file per system. It names the commit that the app was built from and the run that tested it,
-and the `evidence` file beside it holds what the tests saw. Compare the code that this prints with the one
-for your file:
+Each [version](https://github.com/h1dr0gene/freefall-in-blood/releases/latest) has a `SHA256SUMS` file. It names
+the commit that the apps were built from and the run that tested them, and the `evidence` files hold what the
+tests saw. Compare the code that this prints with the one for your file, in capitals or not:
 
 ```sh
 shasum -a 256 Actwell-Mac.dmg             # Mac

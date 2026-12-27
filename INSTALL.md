@@ -14,7 +14,7 @@ this page. You can also [check the file](docs/TECHNICAL.md#check-a-download) bef
 You need a Mac with an Apple chip (M1 or later) and macOS 15 or later. To check, open the Apple menu >
 **About This Mac**.
 
-1. [Download Actwell for Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Mac.dmg).
+1. [Download Actwell for Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Mac.dmg).
 2. Open the downloaded file, and drag **Actwell** onto the Applications folder beside it.
 3. Open Actwell from your Applications. Your Mac blocks it, because Apple has not checked this test version. Click **Done**.
 4. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
@@ -29,7 +29,7 @@ Your Mac asks for these permissions again after each new version.
 
 You need Windows 10 or 11.
 
-1. [Download Actwell for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Windows-Setup.exe).
+1. [Download Actwell for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
 2. Open the downloaded file. If you see "Windows protected your PC", click **More info**, then **Run
    anyway**.
 3. Follow the installer. It does not need an administrator.
@@ -44,7 +44,7 @@ On Ubuntu 24.04, choose "Ubuntu on Xorg" with the gear on the sign-in screen. Xf
 
 **Ubuntu and Debian**
 
-1. [Download Actwell for Ubuntu and Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.deb).
+1. [Download Actwell for Ubuntu and Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.deb).
 2. Double-click the downloaded file, and click **Install**. If nothing opens, open a terminal in the folder of
    the file, and paste `sudo apt install ./Actwell-Linux.deb`.
 3. Open **Actwell** from your applications menu.
@@ -54,7 +54,7 @@ On Ubuntu 24.04, choose "Ubuntu on Xorg" with the gear on the sign-in screen. Xf
 Open a terminal, and paste this:
 
 ```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.tar.gz
+curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz
 tar xzf Actwell-Linux.tar.gz
 Actwell/install.sh
 ```

@@ -15,7 +15,7 @@ avant de l'ouvrir (en anglais).
 Il faut un Mac avec une puce Apple (M1 ou plus récent) et macOS 15 ou plus. Pour vérifier, ouvre le menu
 Pomme > **À propos de ce Mac**.
 
-1. [Télécharge Actwell pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Mac.dmg).
+1. [Télécharge Actwell pour Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Mac.dmg).
 2. Ouvre le fichier téléchargé, et glisse **Actwell** sur le dossier Applications juste à côté.
 3. Ouvre Actwell depuis tes Applications. Ton Mac le bloque, car Apple n'a pas vérifié cette version de
    test. Clique sur **Terminé**.
@@ -31,7 +31,7 @@ Ton Mac redemande ces droits à chaque nouvelle version.
 
 Il faut Windows 10 ou 11.
 
-1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Windows-Setup.exe).
+1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
 2. Ouvre le fichier téléchargé. Si tu vois « Windows a protégé votre ordinateur », clique sur
    **Informations complémentaires**, puis sur **Exécuter quand même**.
 3. Suis l'installation. Elle ne demande pas d'administrateur.
@@ -47,7 +47,7 @@ marche directement.
 
 **Ubuntu et Debian**
 
-1. [Télécharge Actwell pour Ubuntu et Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.deb).
+1. [Télécharge Actwell pour Ubuntu et Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.deb).
 2. Double-clique sur le fichier téléchargé, et clique sur **Installer**. Si rien ne s'ouvre, ouvre un terminal
    dans le dossier du fichier, et colle `sudo apt install ./Actwell-Linux.deb`.
 3. Ouvre **Actwell** depuis ton menu des applications.
@@ -57,7 +57,7 @@ marche directement.
 Ouvre un terminal, et colle ceci :
 
 ```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Actwell-Linux.tar.gz
+curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz
 tar xzf Actwell-Linux.tar.gz
 Actwell/install.sh
 ```
