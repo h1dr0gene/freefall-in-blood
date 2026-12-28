@@ -10,7 +10,7 @@ This test version is not signed, so your computer cannot check who made it. Only
 links here or on the [official page of the versions](https://github.com/h1dr0gene/freefall-in-blood/releases). You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
 
 The download links here always give the latest version. If you come from the page of one version, download the
-file from there instead, then follow the steps from number 2.
+file from there instead. Then open the section for your computer below, and skip only its download step.
 
 ## Mac
 

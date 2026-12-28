@@ -11,7 +11,8 @@ seulement les liens de ce guide ou de la [page officielle des versions](https://
 avant de l'ouvrir (en anglais).
 
 Les liens de téléchargement donnent toujours la dernière version. Si tu viens de la page d'une version précise,
-télécharge plutôt le fichier là-bas, puis suis les étapes à partir du numéro 2.
+télécharge plutôt le fichier là-bas. Ouvre ensuite la partie de ton ordinateur ci-dessous, et saute seulement
+l'étape du téléchargement.
 
 ## Mac
 
