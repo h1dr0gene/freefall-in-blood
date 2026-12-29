@@ -33,7 +33,9 @@ Ton Mac redemande ces droits à chaque nouvelle version.
 
 ## Windows
 
-Il faut Windows 10 ou 11.
+Il faut Windows 10 ou 11 en 64 bits, avec un processeur Intel ou AMD. Tu ne sais pas ? Ouvre **Paramètres >
+Système > Informations système** : « Type du système » doit indiquer **processeur x64**. Actwell ne marche pas sur
+Windows 32 bits, et personne ne l'a encore essayé sur un PC avec un processeur Arm.
 
 1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
 2. Ouvre le fichier téléchargé. Si tu vois « Windows a protégé votre ordinateur », clique sur

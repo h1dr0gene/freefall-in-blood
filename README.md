@@ -13,7 +13,7 @@ It is free and open source, for Mac, Windows and Linux.
 | Your computer | File |
 | --- | --- |
 | Mac with an Apple chip (M1 or later), macOS 15 or later | **[Download for Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Mac.dmg)** |
-| Windows 10 or 11 | **[Download for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe)** |
+| Windows 10 or 11 (64-bit, Intel or AMD) | **[Download for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe)** |
 | Ubuntu 24.04 or Debian 13, or later, with an X11 session | **[Download for Ubuntu and Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.deb)** |
 
 Then follow the **[install guide](INSTALL.md)** ([en français](INSTALL.fr.md)). Your computer will warn

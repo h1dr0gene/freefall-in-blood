@@ -21,7 +21,7 @@ the automations are in Blood.
 | Automations: a session becomes a skill for an agent, or a Blood program, and can be launched again | first version |
 | Risk score by a model | not started: what needs one asks you instead |
 | Zoom (`inspect`), drawings over the screen, task list, voice | not started |
-| Windows and Linux apps (`desktop/`) | first version, X11 only on Linux |
+| Windows and Linux apps (`desktop/`), x64 only | first version, X11 only on Linux. GitHub tries them on Windows Server and Ubuntu 24.04: not yet tried by hand on Windows 10, Windows 11 or Debian 13. Windows on Arm not tried |
 
 The apps are a little Swift (Mac) or Python (Windows, Linux) around the Blood program: they take the
 screenshots, post the events and show the windows. Everything is decided in Blood.

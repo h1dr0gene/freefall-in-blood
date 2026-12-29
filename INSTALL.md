@@ -30,7 +30,9 @@ Your Mac asks for these permissions again after each new version.
 
 ## Windows
 
-You need Windows 10 or 11.
+You need Windows 10 or 11, 64-bit, with an Intel or AMD processor. Not sure? Open **Settings > System > About**:
+"System type" must say **x64-based processor**. Actwell does not work on 32-bit Windows, and nobody has tried it
+on a PC with an Arm processor yet.
 
 1. [Download Actwell for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
 2. Open the downloaded file. If you see "Windows protected your PC", click **More info**, then **Run
