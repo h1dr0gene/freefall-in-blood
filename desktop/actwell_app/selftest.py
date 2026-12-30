@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageGrab
 
-from . import brain, picture
+from . import brain, picture, words
 from .app import App, system
 from .poster import Poster
 from .runner import Runner, Task
@@ -353,6 +353,42 @@ class SelfTest:
             self.check("only this user can read the keys", s.vault.file.stat().st_mode & 0o777 == 0o600, oct(s.vault.file.stat().st_mode))
         s.models["anthropic"] = "friendly"
 
+    # A desktop where it cannot work
+
+    def wayland(self) -> None:
+        """It says so, with what to do, in both languages: at the first launch, before it asks anything,
+        and later in the place of a task, where nothing can be started."""
+        app, tab, french, session = self.app, self.app.task, words.FRENCH, os.environ.get("XDG_SESSION_TYPE")
+        app.front()
+        app.tabs.select(tab)
+        os.environ["XDG_SESSION_TYPE"] = "wayland"
+        for words.FRENCH, name, no_choice in ((False, "en", "If there is no such choice"), (True, "fr", "Si ce choix n'existe pas")):
+            tab.text, tab.shown = "x", None
+            tab.show()
+            self.pause(0.5)
+            why, parts = system.why_not(), tab.body.winfo_children()
+            self.check(f"with Wayland, it says what to do ({name})", all(x in why for x in ("Wayland", "Xorg", no_choice, "Ubuntu 25.10")) and any("text" in p.keys() and str(p.cget("text")) == why for p in parts), why)
+            self.check(f"and nothing can be started ({name})", [p.instate(["disabled"]) for p in parts if p.winfo_class() == "TButton"] == [True])
+            self.check(f"and the message fits in the window ({name})", tab.body.winfo_reqheight() <= tab.body.winfo_height(), f"{tab.body.winfo_reqheight()} of {tab.body.winfo_height()}")
+            self.grab(f"app-wayland-{name}", app.root)
+            app.tabs.pack_forget()
+            app.greet()
+            self.pause(0.5)
+            parts = app.welcome.winfo_children()
+            self.check(f"the first launch says it too, and asks for no AI ({name})", app.first_choice is None and [p.winfo_class() for p in parts] == ["TLabel", "TLabel", "TButton"] and str(parts[1].cget("text")) == why)
+            self.check(f"and it fits in the window ({name})", app.welcome.winfo_reqheight() <= app.welcome.winfo_height(), f"{app.welcome.winfo_reqheight()} of {app.welcome.winfo_height()}")
+            self.grab(f"first-wayland-{name}", app.root)
+            app.welcome.destroy()
+            app.welcome = None
+            app.tabs.pack(fill="both", expand=True)
+        words.FRENCH = french
+        if session is None:
+            del os.environ["XDG_SESSION_TYPE"]
+        else:
+            os.environ["XDG_SESSION_TYPE"] = session
+        tab.text, tab.shown = "", None
+        tab.show()
+
     # Pictures of the app
 
     def pictures(self) -> None:
@@ -399,10 +435,13 @@ class SelfTest:
 
     def everything(self) -> None:
         app = self.app
-        self.first_launch()
+        if not system.why_not():
+            self.first_launch()
         self.stops()
         self.rules()
         self.secrets()
+        if sys.platform == "linux":
+            self.wayland()
         why = system.why_not()
         if why:
             return self.note(f"not allowed: {why}")
