@@ -278,6 +278,6 @@ class EscapeWatch:
 def why_not() -> str:
     """Why Actwell cannot work here, or ""."""
     if os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        return t("This session uses Wayland, where an app may not move the mouse. Sign out, and choose a session with “Xorg” or “X11” at the sign-in screen (the gear).",
-                 "Cette session utilise Wayland, où une app n'a pas le droit de bouger la souris. Ferme la session et choisis une session « Xorg » ou « X11 » à l'écran de connexion (la roue dentée).")
+        return t("This session uses Wayland, where an app may not move the mouse. Sign out, and choose a session with “Xorg” or “X11” at the sign-in screen (the gear). If there is no such choice, Actwell cannot work on this desktop: this is the case of Ubuntu 25.10 and later.",
+                 "Cette session utilise Wayland, où une app n'a pas le droit de bouger la souris. Ferme la session et choisis une session « Xorg » ou « X11 » à l'écran de connexion (la roue dentée). Si ce choix n'existe pas, Actwell ne peut pas marcher sur ce bureau : c'est le cas d'Ubuntu 25.10 et des versions suivantes.")
     return ""
