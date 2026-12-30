@@ -44,8 +44,12 @@ Actwell cannot click in a window that was opened as administrator.
 
 ## Linux
 
-You need Ubuntu 24.04, Debian 13 or a later version, an Intel or AMD processor, and an **X11** session.
-On Ubuntu 24.04, choose "Ubuntu on Xorg" with the gear on the sign-in screen. Xfce works as it is.
+You need Ubuntu 24.04, Debian 13 or a later version, an Intel or AMD processor, and an **X11** session. To get one,
+sign out, click your name, and look for a session with "Xorg" or "X11" in the gear menu.
+
+- **Ubuntu 24.04**: choose "Ubuntu on Xorg".
+- **Ubuntu 25.10 or later**: the standard desktop no longer has such a session, so Actwell cannot work in it.
+  Another desktop that still uses X11, such as Xfce, may work, but nobody has tried it on these versions.
 
 **Ubuntu and Debian**
 

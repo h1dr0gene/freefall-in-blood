@@ -47,9 +47,13 @@ Actwell ne peut pas cliquer dans une fenêtre ouverte en administrateur.
 
 ## Linux
 
-Il faut Ubuntu 24.04, Debian 13 ou une version plus récente, un processeur Intel ou AMD, et une session
-**X11**. Sur Ubuntu 24.04, choisis « Ubuntu sur Xorg » avec la roue dentée de l'écran de connexion. Xfce
-marche directement.
+Il faut Ubuntu 24.04, Debian 13 ou une version plus récente, un processeur Intel ou AMD, et une session **X11**.
+Pour en avoir une, ferme ta session, clique sur ton nom, et cherche une session « Xorg » ou « X11 » dans le menu de
+la roue dentée.
+
+- **Ubuntu 24.04** : choisis « Ubuntu sur Xorg ».
+- **Ubuntu 25.10 ou plus récent** : le bureau normal n'a plus de session de ce type, donc Actwell n'y marche pas.
+  Un autre bureau qui utilise encore X11, comme Xfce, peut marcher, mais personne ne l'a essayé sur ces versions.
 
 **Ubuntu et Debian**
 
