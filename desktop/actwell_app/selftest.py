@@ -356,7 +356,8 @@ class SelfTest:
     # A desktop where it cannot work
 
     def wayland(self) -> None:
-        """It says so, with what to do, in both languages, and nothing can be started."""
+        """It says so, with what to do, in both languages: at the first launch, before it asks anything,
+        and later in the place of a task, where nothing can be started."""
         app, tab, french, session = self.app, self.app.task, words.FRENCH, os.environ.get("XDG_SESSION_TYPE")
         app.front()
         app.tabs.select(tab)
@@ -370,6 +371,16 @@ class SelfTest:
             self.check(f"and nothing can be started ({name})", [p.instate(["disabled"]) for p in parts if p.winfo_class() == "TButton"] == [True])
             self.check(f"and the message fits in the window ({name})", tab.body.winfo_reqheight() <= tab.body.winfo_height(), f"{tab.body.winfo_reqheight()} of {tab.body.winfo_height()}")
             self.grab(f"app-wayland-{name}", app.root)
+            app.tabs.pack_forget()
+            app.greet()
+            self.pause(0.5)
+            parts = app.welcome.winfo_children()
+            self.check(f"the first launch says it too, and asks for no AI ({name})", app.first_choice is None and [p.winfo_class() for p in parts] == ["TLabel", "TLabel", "TButton"] and str(parts[1].cget("text")) == why)
+            self.check(f"and it fits in the window ({name})", app.welcome.winfo_reqheight() <= app.welcome.winfo_height(), f"{app.welcome.winfo_reqheight()} of {app.welcome.winfo_height()}")
+            self.grab(f"first-wayland-{name}", app.root)
+            app.welcome.destroy()
+            app.welcome = None
+            app.tabs.pack(fill="both", expand=True)
         words.FRENCH = french
         if session is None:
             del os.environ["XDG_SESSION_TYPE"]
@@ -424,7 +435,8 @@ class SelfTest:
 
     def everything(self) -> None:
         app = self.app
-        self.first_launch()
+        if not system.why_not():
+            self.first_launch()
         self.stops()
         self.rules()
         self.secrets()

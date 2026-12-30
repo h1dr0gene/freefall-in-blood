@@ -62,9 +62,16 @@ class App:
         self._work()
 
     def greet(self) -> None:
-        """The first launch: only one question on the window."""
+        """The first launch: only one question on the window, and none where Actwell cannot work."""
         self.welcome = ttk.Frame(self.root, padding=28)
         self.welcome.pack(fill="both", expand=True)
+        self.first_choice = None
+        why = system.why_not()
+        if why:
+            ttk.Label(self.welcome, text=t("Actwell cannot work in this session", "Actwell ne peut pas marcher dans cette session"), style="Title.TLabel").pack(anchor="w")
+            views.wrapping(self.welcome, why).pack(fill="x", pady=(12, 20))
+            ttk.Button(self.welcome, text=t("Quit", "Quitter"), command=self.quit, style="Main.TButton").pack(anchor="w")
+            return
         choice = Connect(self.welcome, self, views, self.greeted, welcome=True)
         choice.pack(fill="both", expand=True)
         self.first_choice = choice
