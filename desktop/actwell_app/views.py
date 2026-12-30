@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 from . import brain
 from .connect import Connect
 from .runner import Runner, Task
+from .voice import VoiceButton
 from .words import t
 
 BACK, CARD, INK, SOFT, LINE, BLOOD, DARK_BLOOD, WARN = "#f6f4f2", "#ffffff", "#221d1b", "#6f6762", "#ddd7d2", "#b3261e", "#8f1d17", "#a85a00"
@@ -96,11 +97,13 @@ class TaskTab(ttk.Frame):
         ttk.Label(b, text=t("What should Actwell do?", "Que doit faire Actwell ?"), style="Title.TLabel").pack(anchor="w")
         row = ttk.Frame(b)
         row.pack(fill="x", pady=(12, 6))
-        self.beside = ttk.Frame(row)  # For what else can fill the field, such as a voice.
-        self.beside.pack(side="right", anchor="n")
         self.entry = text_box(row, 5)
         self.entry.insert("1.0", self.text)
+        line = ttk.Frame(b)
+        microphone = VoiceButton(row, self.app.voice, self.entry, line, {"back": BACK, "card": CARD, "line": LINE, "soft": SOFT, "blood": BLOOD})
+        microphone.pack(side="right", anchor="n", padx=(10, 0))
         self.entry.pack(fill="x", expand=True)
+        line.pack(fill="x", pady=(0, 6))
         examples = ttk.Frame(b)
         examples.pack(fill="x", pady=(0, 12))
         ttk.Label(examples, text=t("For example:", "Par exemple :"), style="Soft.TLabel").pack(anchor="w")
@@ -129,6 +132,7 @@ class TaskTab(ttk.Frame):
 
         self.ready = ready
         self.entry.bind("<KeyRelease>", ready)
+        microphone.on_text = ready
         self.entry.bind("<Control-Return>", lambda _: (go.invoke(), "break")[1])
         ready()
 

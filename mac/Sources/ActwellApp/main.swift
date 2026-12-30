@@ -25,6 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         show()
         follow()
+        if let folder = VoiceTest.folder {
+            VoiceTest.run(runner: runner, window: window, folder: folder)
+        } else {
+            // What a crash may have left of a voice.
+            DispatchQueue.global().async { _ = VoiceAnswer.ask("forget") }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -32,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) { runner.shutDown() }
+    func applicationWillTerminate(_ notification: Notification) {
+        Voice.shared.cancel()
+        runner.shutDown()
+    }
 
     private func show() {
         NSApp.activate()

@@ -13,6 +13,7 @@ from .poster import Poster
 from .runner import Runner, Task
 from .settings import Settings
 from .views import AutomationsTab, Panel, SettingsTab, TaskTab, open_outside, style
+from .voice import Voice, ask_brain
 from .words import t
 
 if sys.platform == "win32":
@@ -42,6 +43,8 @@ class App:
         self.runner = Runner(self.jobs.put, Poster(system.Device()), self.shoot)
         self.panel = Panel(self.root, self.runner, system)
         self.panel.WIDE = round(360 * dots)
+        self.voice = Voice(self.jobs.put, system.EscapeWatch)
+        self.root.bind("<Escape>", lambda _: self.voice.is_open and self.voice.cancel())
         self.open_outside = open_outside
         self.tabs = ttk.Notebook(self.root)
         self.task = TaskTab(self.tabs, self)
@@ -123,6 +126,8 @@ class App:
         self.panel.show()
 
     def launch(self, task: Task) -> None:
+        if self.voice.phase != "getting":  # A download goes on.
+            self.voice.cancel()
         self.tabs.select(self.task)
         self.runner.start(task)
 
@@ -147,6 +152,7 @@ class App:
         self.root.focus_force()
 
     def quit(self) -> None:
+        self.voice.cancel()
         self.runner.shut_down()
         for choice in (self.welcome and self.first_choice, self.setup.connect):
             if choice:
@@ -160,5 +166,6 @@ def main() -> None:
 
         sys.exit(selftest.run(sys.argv[sys.argv.index("--self-test") + 1]))
     app = App()
+    app.in_background(lambda: ask_brain("forget"), lambda _: None)
     app.front()
     app.root.mainloop()

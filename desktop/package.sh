@@ -38,6 +38,7 @@ Version: $version
 Architecture: amd64
 Maintainer: h1dr0gene <https://github.com/h1dr0gene/freefall-in-blood>
 Depends: libc6 (>= 2.39), xdg-utils, bubblewrap
+Recommends: pulseaudio-utils | alsa-utils
 Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$deb/opt" | cut -f1)

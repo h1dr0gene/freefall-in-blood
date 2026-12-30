@@ -126,10 +126,12 @@ struct TaskView: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("What should Actwell do?", "Que doit faire Actwell ?")).font(.title2.bold())
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 10) {
                 TextEditor(text: $text).font(.body).frame(height: 90).padding(4)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                VoiceButton()
             }
+            VoiceLine(text: $text)
             VStack(alignment: .leading, spacing: 4) {
                 Text(t("For example:", "Par exemple :")).foregroundStyle(.secondary)
                 ForEach(Self.examples, id: \.self) { e in Button(e) { text = e }.buttonStyle(.link) }
@@ -139,7 +141,7 @@ struct TaskView: View {
             Text(t("Ticked, you approve each step. Unticked, Actwell clicks and types alone, even on Send or Delete: only the risky shortcuts and texts that it knows still ask. Pictures of the screen go to the AI you chose. Esc stops everything.",
                    "Cochée, tu valides chaque étape. Décochée, Actwell clique et tape seul, même sur Envoyer ou Supprimer : seuls les raccourcis et textes risqués qu'il connaît demandent encore. Les images de l'écran vont à l'IA que tu as choisie. Échap arrête tout."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(t("Start", "Lancer")) { runner.start(choice.task(text: text, allowRoutine: !askEach)) }
+            Button(t("Start", "Lancer")) { Voice.shared.close(); runner.start(choice.task(text: text, allowRoutine: !askEach)) }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !Permissions.isReady)
         }
@@ -296,6 +298,7 @@ struct AutomationsView: View {
 
     private func launch(_ a: BrainMessage.Automation, _ alone: Bool) {
         showTask()
+        Voice.shared.close()
         runner.start(choice.task(automation: a.slug, allowRoutine: alone))
     }
 

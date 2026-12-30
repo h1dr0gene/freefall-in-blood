@@ -1,0 +1,178 @@
+/// The model that reads speech, and the program that runs it (sherpa-onnx, beside this one).
+namespace actwell.voice
+
+/// NVIDIA's Parakeet v3, for 25 European languages, which it tells apart by itself. License: CC BY 4.0.
+const NAME: str = "parakeet-v3"
+const URL: str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
+const BYTES: i64 = 488_140_948
+const SHA256: str = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"
+
+/// The files of the model that are used, with their sizes. The window checks the whole download
+/// before it unpacks it, and gives the folder its name last.
+const FILES: [(str, u64); 5] = [
+    ("encoder.int8.onnx", 42_455_691), ("encoder.int8.weights", 610_897_920), ("decoder.int8.onnx", 11_845_274),
+    ("joiner.int8.onnx", 6_355_277), ("tokens.txt", 93_939),
+]
+
+/// The files that hold a sound while it is read start with this. Each reading has its own.
+const RECORDING: str = "recording"
+/// Held, shared, by each reading for as long as it lives. The system lets go of it for a program that
+/// crashed. So who gets it alone knows that every recording is a leftover.
+const LOCK: str = "reading.lock"
+const SECOND: u64 = 1_000_000_000
+/// More than the longest recording needs.
+const MOST_SECONDS: u64 = 90
+
+fn root() -> str needs { std.sys.Env } fails { NotHeard } {
+    let home = std.sys.home_dir() ?? ""
+    if home.is_empty() { fail NotHeard { why: .Failed, detail: "there is no home folder" } }
+    "$home/.actwell/voice"
+}
+
+fn is_ready(folder: str) -> bool needs { std.sys.Fs } {
+    for f in FILES {
+        let st = std.sys.Fs.stat("$folder/${f.0}") catch { _ => return false }
+        if st.kind != .File || st.len != f.1 { return false }
+    }
+    true
+}
+
+/// What the window needs to know: whether the model is here, and else how to get it.
+pub fn status() -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { NotHeard } {
+    let top = root()?
+    let files: Vec<std.json.Value> = []
+    for f in FILES { files.push(.Str { value: f.0.clone() }) }
+    let o = std.json.object()
+    o.push("ready", .Bool { value: is_ready("$top/$NAME") })
+    o.push("folder", .Str { value: "$top/$NAME" })
+    o.push("max_seconds", std.json.Value.from_i64(MAX_SECONDS.to_i64()))
+    o.push("url", .Str { value: URL.clone() })
+    o.push("bytes", std.json.Value.from_i64(BYTES))
+    o.push("sha256", .Str { value: SHA256.clone() })
+    o.push("files", .List { items: move files.items })
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// The speech program, in the folder `voice` beside this one.
+fn engine() -> str needs { std.sys.Fs, std.sys.Process } fails { NotHeard } {
+    let me = std.sys.Process.self_path() catch { _ => "" }
+    let end = me.len()
+    while end > 0 && me.byte(end - 1) != '/' && me.byte(end - 1) != '\\' { end -= 1 }
+    let path = "${me[0..end]}voice/sherpa-onnx-offline${if std.os.target() == .Windows { ".exe" } else { "" }}"
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { fail NotHeard { why: .Failed, detail: "$path is missing" } }
+    path
+}
+
+/// Remove the recordings that a crash left behind, unless a sound is being read now: then the next
+/// call does it. An app calls this when it starts, and each reading begins with it.
+pub fn forget() -> bool needs { std.sys.Fs, std.sys.Env } fails { NotHeard } {
+    let top = root()?
+    if !(std.sys.Fs.exists(top) catch { _ => false }) { return false }
+    let .Some(alone) = std.sys.Fs.try_lock_path("$top/$LOCK") catch { _ => return false } else { return false }
+    defer std.sys.Fs.Lock.release(move alone)
+    let some = false
+    let there = std.sys.Fs.list(top) catch { _ => return false }
+    for f in there {
+        if f.name.starts_with(RECORDING) && f.name.ends_with(".wav") {
+            std.sys.Fs.remove("$top/${f.name}") catch { _ => continue }
+            some = true
+        }
+    }
+    some
+}
+
+/// A file for this sound only, that no other user can read.
+fn keep(top: str, sound: [u8]) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { NotHeard } {
+    let name = "$RECORDING-${std.sys.Process.pid()}-${std.sys.Clock.now()}.wav"
+    let path = "$top/$name"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384) catch { _ => fail NotHeard { why: .Failed, detail: "cannot create $path" } }
+    let whole = try {
+        std.sys.Fs.write_all(fd, sound)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    std.sys.Fs.close_quiet(move fd)
+    if !whole {
+        std.sys.Fs.remove(path) catch { _ => {} }
+        fail NotHeard { why: .Failed, detail: "cannot write $path" }
+    }
+    name
+}
+
+/// The text of a sound, a WAV file. `is_cancelled` is asked all the time: once it says yes, the speech
+/// program is stopped. The sound is on the disk only while that program runs, whatever happens.
+pub fn hear(sound: [u8], is_cancelled: () -> bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NotHeard } {
+    let top = root()?
+    if !is_ready("$top/$NAME") { fail not_heard(.NoModel) }
+    check_sound(sound)?
+    let _ = forget()?
+    let alive = std.sys.Fs.lock_path("$top/$LOCK", .Shared) catch { _ => fail NotHeard { why: .Failed, detail: "cannot lock $top/$LOCK" } }
+    defer std.sys.Fs.Lock.release(move alive)
+    let program = engine()?
+    if is_cancelled() { fail not_heard(.Cancelled) }
+    let name = keep(top, with_silence(sound)?)?
+    defer { std.sys.Fs.remove("$top/$name") catch { _ => {} } }
+    let cmd = std.sys.command(program)
+    // From inside the folder: on Windows, this program cannot read a path with an accent, which the
+    // name of the user may have.
+    std.sys.in_dir(mut cmd, "$top/$NAME")
+    for w in ["--encoder=encoder.int8.onnx", "--decoder=decoder.int8.onnx", "--joiner=joiner.int8.onnx", "--tokens=tokens.txt",
+        "--model-type=nemo_transducer", "--num-threads=4", "../$name"] { std.sys.arg(mut cmd, w) }
+    // It needs nothing of the environment, which may hold a key.
+    let env: Vec<str> = []
+    if std.sys.Env.var("SYSTEMROOT") is .Some(v) { env.push("SYSTEMROOT=$v") }
+    cmd.env = .Some(env)
+    words_of(answer_of(cmd, is_cancelled)?)?
+}
+
+/// What the speech program prints. It has ended when this returns, also when it was cancelled.
+fn answer_of(cmd: std.sys.Command, is_cancelled: () -> bool) -> str needs { std.sys.Process, std.sys.Clock } fails { NotHeard } {
+    let options = std.sys.SpawnOptions.piped()
+    options.stdin = .Null
+    // It tells about its settings there. Nobody reads it, so it must not fill a pipe.
+    options.stderr = .Null
+    options.own_group = false
+    let child = std.sys.spawn_io(cmd, options) catch { _ => fail NotHeard { why: .Failed, detail: "the speech program did not start" } }
+    let out = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + MOST_SECONDS * SECOND
+    let end: Option<std.sys.Exit> = .None
+    // It may close its output and still run: only its end counts.
+    let is_closed = false
+    while end is .None {
+        if is_cancelled() {
+            std.sys.IoChild.abort(move child)
+            fail not_heard(.Cancelled)
+        }
+        if std.sys.Clock.now() > until || out.len() > 1_000_000 {
+            std.sys.IoChild.abort(move child)
+            fail NotHeard { why: .Failed, detail: "the speech program took more than $MOST_SECONDS seconds, or said too much" }
+        }
+        if is_closed {
+            end = std.sys.IoChild.wait_within(mut child, SECOND / 20) catch {
+                std.sys.IoError { kind, .. } => {
+                    if kind == .TimedOut { continue }
+                    std.sys.IoChild.abort(move child)
+                    fail NotHeard { why: .Failed, detail: "the speech program was lost" }
+                }
+            }
+            continue
+        }
+        let got = std.sys.IoChild.read_stdout_within(mut child, mut out, SECOND / 20) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind == .TimedOut { continue }
+                0
+            }
+        }
+        is_closed = got == 0
+    }
+    // It has ended: this only lets go of it.
+    let _ = std.sys.IoChild.close_exit(move child) catch { _ => .Unknown }
+    let text = std.text.from_utf8_lossy(out.view_of())
+    if end is .Some(.Code { code }) && code == 0 { return text }
+    fail NotHeard { why: .Failed, detail: "the speech program failed: ${last_line(text)}" }
+}
+
+fn last_line(text: str) -> str {
+    let last: str = ""
+    for line in std.text.split(text, "\n") { if !actwell.py.strip(line).is_empty() { last = actwell.py.strip(line) } }
+    actwell.py.prefix(last, 300)
+}

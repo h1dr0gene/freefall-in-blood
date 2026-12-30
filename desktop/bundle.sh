@@ -18,7 +18,8 @@ if [ "${OS:-}" = Windows_NT ]; then exe=".exe" bin="Scripts"; fi
 rm -rf dist build
 "venv/$bin/python" -m PyInstaller --noconfirm --log-level WARN --windowed --name Actwell --icon actwell.ico --add-data "actwell.png:." main.py
 mv "actwell-brain$exe" dist/Actwell/
-cp "$root/LICENSE" "$root/NOTICE" actwell.png dist/Actwell/
+"$root/tools/voice_engine.sh" dist/Actwell/voice
+cp -r "$root/LICENSE" "$root/NOTICE" "$root/licenses" actwell.png dist/Actwell/
 cat > dist/Actwell/install.sh <<'END'
 #!/bin/sh
 # Put Actwell in the applications menu of this user. Run it again after a move.

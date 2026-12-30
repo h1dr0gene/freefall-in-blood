@@ -10,6 +10,10 @@ elif "--pretend-vault" in sys.argv:
     from actwell_app.selftest import pretend_vault
 
     pretend_vault(*sys.argv[-2:])
+elif "--voice-test" in sys.argv:
+    from actwell_app.voicetest import run
+
+    sys.exit(run(sys.argv[sys.argv.index("--voice-test") + 1]))
 else:
     from actwell_app.app import main
 
