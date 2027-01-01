@@ -1,61 +1,104 @@
-# Installer Deskmarshal / Install Deskmarshal
+# Install Actwell
 
-Les fichiers sont dans la [version de test](https://github.com/h1dr0gene/freefall-in-blood/releases/tag/preview).
-Les trois apps y sont refaites ensemble quand un changement passe tous les tests. (English below.)
+[En français](INSTALL.fr.md)
 
-## Mac (Apple Silicon, macOS 15 ou plus)
+1. Install the app: [Mac](#mac) · [Windows](#windows) · [Linux](#linux)
+2. [Choose your AI](#choose-your-ai)
+3. [Try a first task](#try-a-first-task)
 
-1. Télécharge `Deskmarshal-Mac.zip`, ouvre-le, et glisse **Deskmarshal** dans Applications.
-2. Ouvre Deskmarshal. macOS refuse, car l'app n'est pas signée par Apple : clique sur Terminé.
-3. Ouvre Réglages Système > Confidentialité et sécurité, descends, et clique sur **Ouvrir quand même**.
-4. Deskmarshal demande deux droits : voir l'écran, et utiliser la souris et le clavier. Autorise les deux,
-   puis quitte Deskmarshal et rouvre-le.
+This test version is not signed, so your computer cannot check who made it. Only use the download
+links here or on the [official page of the versions](https://github.com/h1dr0gene/freefall-in-blood/releases). You can also [check the file](docs/TECHNICAL.md#check-a-download) before you open it.
 
-macOS redemande ces droits à chaque nouvelle version.
+The download links here always give the latest version. If you come from the page of one version, download the
+file from there instead. Then open the section for your computer below, and skip only its download step.
 
-## Windows 10 ou 11
+## Mac
 
-1. Télécharge `Deskmarshal-Windows.zip`, puis clic droit > Extraire tout.
-2. Ouvre `Deskmarshal.exe`. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
-   Informations complémentaires, puis Exécuter quand même.
+You need a Mac with an Apple chip (M1 or later) and macOS 15 or later. To check, open the Apple menu >
+**About This Mac**.
 
-Deskmarshal ne peut pas cliquer dans une fenêtre lancée en administrateur.
+1. [Download Actwell for Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Mac.dmg).
+2. Open the downloaded file, and drag **Actwell** onto the Applications folder beside it.
+3. Open Actwell from your Applications. Your Mac blocks it, because Apple has not checked this test version. Click **Done**.
+4. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
+5. [Choose your AI](#choose-your-ai).
+6. Actwell asks for two permissions: see the screen, and use the mouse and the keyboard. Click **Allow…**
+   for each one, and turn on the switch next to Actwell in the list that opens.
+7. Click **Restart Actwell**.
 
-## Linux (Ubuntu 24.04, Debian 13 ou plus récent, processeur Intel ou AMD)
+Your Mac asks for these permissions again after each new version.
 
-```sh
-curl -LO https://github.com/h1dr0gene/freefall-in-blood/releases/download/preview/Deskmarshal-Linux.tar.gz
-tar xzf Deskmarshal-Linux.tar.gz
-Deskmarshal/install.sh   # le met dans le menu des applications
-Deskmarshal/Deskmarshal
-```
+## Windows
 
-Il faut une session **X11** : avec Wayland, une app n'a pas le droit de bouger la souris. Sur Ubuntu
-24.04, à l'écran de connexion, clique sur la roue dentée et choisis « Ubuntu sur Xorg ». Xfce marche
-directement.
+You need Windows 10 or 11, 64-bit, with an Intel or AMD processor. Not sure? Open **Settings > System > About**:
+"System type" must say **64-bit operating system, x64-based processor**. Actwell does not work on 32-bit Windows, and nobody has tried it
+on a PC with an Arm processor yet.
 
-## Choisir un modèle
+1. [Download Actwell for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
+2. Open the downloaded file. If you see "Windows protected your PC", click **More info**, then **Run
+   anyway**.
+3. Follow the installer. It does not need an administrator.
+4. Open **Actwell** from the desktop or the Start menu.
 
-Dans l'onglet Réglages :
+Actwell cannot click in a window that was opened as administrator.
 
-- **Abonnement ChatGPT** : installe Codex, puis connecte-toi avec `codex login`.
-  Mac et Linux : `curl -fsSL https://chatgpt.com/codex/install.sh | sh`.
-  Windows : `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`.
-- **Ollama** : gratuit et privé. Le modèle doit lire les images, par exemple `qwen2.5vl:7b`.
-- **OpenAI ou OpenRouter** : avec une clé. Lis l'avertissement affiché.
+## Linux
 
-Commence par une petite tâche, et laisse cochée la case « Me demander avant chaque clic ».
-**Échap arrête tout.**
+You need Ubuntu 24.04, Debian 13 or a later version, in 64-bit, an Intel or AMD processor, and an **X11** session.
+Only Ubuntu 24.04 is tested automatically: on the others, Actwell should work, but nobody has tried it yet.
 
----
+To get an X11 session, sign out, click your name, and look for a session with "Xorg" or "X11" in the gear menu.
 
-## English
+- **Ubuntu 24.04**: choose "Ubuntu on Xorg".
+- **Ubuntu 25.10 or later**: the standard desktop no longer has such a session, so Actwell cannot work in it.
+  Another desktop that still uses X11, such as Xfce, may work, but nobody has tried it on these versions.
 
-- **Mac** (Apple Silicon, macOS 15 or later): open `Deskmarshal-Mac.zip` and move Deskmarshal to
-  Applications. It is not signed by Apple: after the first refusal, choose Open Anyway in System
-  Settings > Privacy & Security. Then allow Screen Recording and Accessibility, and open it again.
-- **Windows 10 or 11**: extract `Deskmarshal-Windows.zip` and open `Deskmarshal.exe`. If SmartScreen warns,
-  choose More info, then Run anyway.
-- **Linux** (glibc 2.39 or later, x86-64, an X11 session): extract `Deskmarshal-Linux.tar.gz`, run
-  `Deskmarshal/install.sh` for the applications menu, then `Deskmarshal/Deskmarshal`.
-- Choose a model in Settings. A ChatGPT subscription needs Codex and `codex login`.
+**Ubuntu and Debian**
+
+1. [Download Actwell for Ubuntu and Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.deb).
+2. Double-click the downloaded file, and click **Install**. If nothing opens, open a terminal in the folder of
+   the file, and paste `sudo apt install ./Actwell-Linux.deb`.
+3. Open **Actwell** from your applications menu.
+
+**Another Linux**
+
+1. [Download Actwell for another Linux](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.tar.gz).
+2. Open a terminal in the folder of the file, and paste this:
+
+   ```sh
+   tar xzf Actwell-Linux.tar.gz
+   Actwell/install.sh
+   ```
+
+3. Open **Actwell** from your applications menu. Keep the `Actwell` folder where it is.
+
+To run a saved task whose code you changed, also install `bubblewrap` with your software manager.
+
+## Choose your AI
+
+Actwell asks this once, the first time you open it. You can change your choice later in **Settings**.
+
+| | What to do | What it costs | Where pictures of your screen go |
+| --- | --- | --- | --- |
+| **My ChatGPT account** | Click **Sign in** | Uses your ChatGPT plan, within its limits | To OpenAI |
+| **Another AI, with a key** | Click **Paste a key** | You pay the service for what you use | To the service of your key |
+| **Free, on this computer** | Click **Install** | Free | They stay on your computer |
+
+- **ChatGPT**: your browser opens. Sign in there, then come back to Actwell. It never sees your password. The
+  first time, Actwell downloads Codex, OpenAI's own free tool, to connect you.
+- **A key**: it can be from Claude, Gemini, OpenAI, OpenRouter, DeepSeek or Vercel. Actwell recognizes the
+  service, and links to the page that gives a key. Use a key with a low spending limit: the secure connection
+  is made by new code that no expert has checked yet.
+- **Free**: it is slower, and needs a recent computer and a 3.3 GB download. If you do not have Ollama, the
+  free program that runs the AI, Actwell shows you where to get it.
+
+## Try a first task
+
+1. In the **Task** tab, write something small, such as "Open the calculator."
+2. Leave "Ask me before each click and each text" checked. Without it, Actwell can click a button such as
+   "Send" or "Delete" without asking.
+3. Click **Start**, and answer the questions at the top right of the screen.
+
+**Esc stops everything.**
+
+If something does not work, [tell us here](https://github.com/h1dr0gene/freefall-in-blood/issues).

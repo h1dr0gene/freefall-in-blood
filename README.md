@@ -1,157 +1,59 @@
-# Deskmarshal
+# Actwell
 
-skyfall in blood with automation extra jam
+**Do it once with AI. Replay it without.**
 
-A rewrite of [Freefall](https://github.com/walidboulanouar/freefall), the open-source agent that
-sees your screen and uses your computer, in the [Blood](https://github.com/anomalyco/blood)
-language.
+Tell your computer what to do, in your own words. Actwell looks at the screen, then uses the mouse
+and the keyboard for you. When it is done, you can keep the task and launch it again later, even without
+AI.
 
-**This is work in progress.** There are first apps for Mac, Windows and Linux that see the screen,
-click and type, with your agreement. They are young: keep the questions on, and stay in front of them.
+It is free and open source, for Mac, Windows and Linux.
 
-## What works
+## Download
 
-| Part | State |
+| Your computer | File |
 | --- | --- |
-| Reading the commands a model writes (`click 400 300`, `type "hello"`, drawings, links, key names), also while the reply is still arriving | done |
-| Safety rules: what is refused, what always asks first, what needs a risk check, on macOS, Windows and Linux | done |
-| `deskmarshal check`, to try both in a terminal | done |
-| Models: Ollama, LM Studio, vLLM and other OpenAI-compatible servers on this computer | done, tried with a pretend server only |
-| Models: your ChatGPT subscription, through the Codex CLI or app that you installed | done, tried with the real Codex 0.180 against a pretend server |
-| Models: OpenAI, OpenRouter | written, never tried with the real services |
-| `deskmarshal run`, a dry run on a screenshot | first version, simpler than the original's |
-| Mac app (Apple Silicon, macOS 15 or later): screenshots, mouse, keyboard, questions, stop | first version |
-| Automations: a session becomes a skill for an agent, or a Blood program, and can be launched again | first version |
-| Risk score by a model | not started: what needs one asks you instead |
-| Zoom (`inspect`), drawings over the screen, task list, voice | not started |
-| Anthropic, Gemini and the other providers | not started |
-| Windows and Linux apps (`desktop/`) | first version, X11 only on Linux |
+| Mac with an Apple chip (M1 or later), macOS 15 or later | **[Download for Mac](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Mac.dmg)** |
+| Windows 10 or 11 (64-bit, Intel or AMD) | **[Download for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe)** |
+| Ubuntu 24.04 or Debian 13 (64-bit, Intel or AMD), with an [X11 session](INSTALL.md#linux) | **[Download for Ubuntu and Debian](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Linux.deb)** |
 
-The apps are a little Swift (Mac) or Python (Windows, Linux) around the Blood program: they take the
-screenshots, post the events and show the windows. Everything is decided in Blood.
+Then follow the **[install guide](INSTALL.md)** ([en français](INSTALL.fr.md)). Your computer will warn
+you the first time, because this test version is not signed yet. The guide shows what to click.
 
-**To install one, see [INSTALL.md](INSTALL.md).**
+## How it works
 
-## The Mac app
+1. **Choose your AI.** Sign in with your ChatGPT account, paste a key from another service (Claude, Gemini,
+   OpenAI, OpenRouter, DeepSeek or Vercel), or install a free AI that stays on your computer.
+2. **Write what you want.** For example: "Open my notes and write a shopping list."
+3. **Watch, and say yes.** At first, Actwell asks before each click and each text. Press **Esc** to
+   stop everything.
+4. **Keep it for next time.** At the end, choose how to save the task:
+   - **With code**: it repeats the same steps, without AI. Best when nothing on the screen moves.
+   - **With an agent**: the AI does it again by looking at the screen. Best when things change.
 
-You need a Mac with Apple Silicon and macOS 15 or later, Apple's command line tools
-(`xcode-select --install`) and Blood 0.0.23 (`tools/install_blood.sh`). Then:
+## Before you start
 
-```sh
-mac/bundle.sh
-open mac/build/Deskmarshal.app
-```
+- **This is a test version.** It has only been tested with a pretend AI so far. Start with something
+  small, and stay in front of the screen.
+- **Keep the questions on.** Actwell refuses the dangerous commands it knows, and asks before the risky
+  shortcuts and texts it knows. It does not know them all, and it cannot tell what every button does: if
+  you turn the questions off, it can click "Send" or "Delete" without asking.
+- **Pictures of your screen go to the AI you choose.** With the free AI on your computer, they stay there.
+  Actwell tries to hide the windows of well-known password managers, but it does not know them all, nor
+  a password in a web page. Close what must stay private.
+- **Saved tasks keep what was typed.** Read them before you share them.
+- **You can only write to it for now.** It does not listen to your voice yet.
 
-macOS asks for two permissions: Screen Recording and Accessibility. A build without your own signing
-identity is a new app for macOS each time, so it asks again after each build.
+## Help
 
-- **Models.** Choose one in Settings. With a ChatGPT subscription, install Codex, run `codex login`,
-  and choose "ChatGPT subscription". Codex runs locked down: no shell, no apps, no MCP servers, a
-  read-only sandbox. Deskmarshal never reads your sign-in.
-- **Questions.** Each click and each text asks first, unless you turn that off. What sends, deletes or
-  closes always asks. Dangerous commands are refused.
-- **Stop.** Esc, or the button on the panel. Everything that is held down is released.
-- **Privacy.** Screenshots go to the model you chose. The windows of password managers and of Deskmarshal
-  are left out of them.
+Something does not work, or you have an idea?
+[Tell us here](https://github.com/h1dr0gene/freefall-in-blood/issues). Say if you are on Mac, Windows or
+Linux, and what you saw. Do not post passwords or private pictures: everyone can read that page.
 
-## The Windows and Linux app
+## For developers
 
-You need Blood 0.0.23 (`tools/install_blood.sh`, also in Git Bash) and Python 3.12 with Tk. Then:
+Actwell is a rewrite of [Freefall](https://github.com/walidboulanouar/freefall) in
+[Blood](https://github.com/anomalyco/blood), a new language. The windows are in Swift on Mac, and in
+Python on Windows and Linux. How it is built, tested and used from a terminal is in
+[docs/TECHNICAL.md](docs/TECHNICAL.md).
 
-```sh
-desktop/bundle.sh
-desktop/dist/Deskmarshal/Deskmarshal
-```
-
-It works like the Mac app. Differences: on Linux it needs X11, a key is never saved (you type it
-again, or set the variable), and password managers are painted black in the screenshots. On Linux that
-also hides what is above them, so minimize yours.
-
-## Automations
-
-At the end of a session, Deskmarshal offers to automate it:
-
-- **With an agent**: a `SKILL.md` with the goal, the steps in words and what was done. A model follows
-  it again, looking at the screen, so it copes with windows that moved. Other agents can read it too.
-- **With code**: a `main.blood` that gives the same lines again, without a model. It is faster and
-  always the same, but blind, and it needs the same display size. Deskmarshal reads its steps, which you
-  can edit, and checks every line. If you also change its code, Deskmarshal compiles it (this needs Blood)
-  and runs it shut away from your files, the network and other programs, with macOS's `sandbox-exec`
-  or `bubblewrap` on Linux. Not on Windows yet.
-
-They are in `~/.deskmarshal/automations`, one folder each, and in the Automations tab, which
-launches them. They hold what was typed during the session: read them before you share them.
-
-## Try it
-
-Install Blood 0.0.23 ([how to](https://github.com/anomalyco/blood#readme)), then:
-
-```sh
-blood pkg fetch
-blood build --release -o deskmarshal
-printf 'click 400 300\ntype "sudo reboot"\npress cmd+q\npress cmd+c\n' | ./deskmarshal check --platform macos
-```
-
-```
-score   click 400 300
-        a model scores its risk first
-refuse  type "sudo reboot"
-        dangerous shell text
-ask     press cmd+q
-        quits or closes: cmd+q
-run     press cmd+c
-```
-
-`check` only prints what Deskmarshal would do. It never clicks, types or runs anything. Add `--json`
-for one JSON object per line.
-
-## Give a task to a model
-
-With [Ollama](https://ollama.com) running and a model that reads pictures:
-
-```sh
-./deskmarshal run --provider ollama:qwen2.5vl:7b --image screenshot.png --text "open the settings"
-```
-
-`--provider chatgpt:default` uses your ChatGPT subscription. It prints each line the model writes, with what Deskmarshal would do. Nothing is executed. Without a
-model, `python3 tools/fake_model.py` pretends to be one: use `--provider vllm:test`.
-
-`openai:NAME` and `openrouter:NAME` read their key from `OPENAI_API_KEY` and `OPENROUTER_API_KEY`.
-The screenshot is sent to them. Know this before you use a key: the encrypted connection is made by
-Blood's own TLS code, which its authors call early, unaudited and not for production. Use a key with
-a low spending limit, or stay with a local model. (With a ChatGPT subscription, Codex makes the
-connection itself.)
-
-## Tests
-
-```sh
-blood test --release --show-output
-```
-
-The tests replay the answers recorded from Freefall's own Python code (`fixtures/`, copied from the
-original) and compare each one: about 24,000 command lines, 54,000 typed texts and 12,000 lines
-through the safety rules, plus templates tried with 17,228 different characters. They pass only with
-no difference at all.
-
-`tools/try_session.sh ./deskmarshal` tries a whole session and its automations with a pretend model and
-a pretend app. `tools/try_mac_app.sh mac/build/Deskmarshal.app evidence` tries the real Mac app in a
-window of its own, and `tools/try_desktop_app.sh evidence desktop/dist/Deskmarshal/Deskmarshal` the one for
-Windows and Linux. GitHub runs all of this on macOS, Linux and Windows for every change.
-
-## Layout
-
-- `py/`: text read the way Python reads it, since the original's rules depend on it
-- `lines/`: the command lines
-- `gate/`: the safety rules
-- `model/`: what a model is told, and how it is reached
-- `act/`: a command as mouse and keyboard events, and places on the screen
-- `agent/`: one task, turn after turn, and the conversation with an app (`agent/app.blood`)
-- `auto/`: the automations
-- `mac/`: the Mac app
-- `desktop/`: the Windows and Linux app
-- `tools/fake_model.py`: a pretend model server
-- `main.blood`, `serve.blood`: the command line, and one task for an app
-
-## License
-
-MIT, see [LICENSE](LICENSE). Freefall, which it comes from, is also under the MIT license: see [NOTICE](NOTICE).
+MIT license: see [LICENSE](LICENSE), and [NOTICE](NOTICE) for Freefall.
