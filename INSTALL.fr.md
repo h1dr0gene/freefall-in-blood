@@ -34,7 +34,7 @@ Ton Mac redemande ces droits à chaque nouvelle version.
 ## Windows
 
 Il faut Windows 10 ou 11 en 64 bits, avec un processeur Intel ou AMD. Tu ne sais pas ? Ouvre **Paramètres >
-Système > Informations système** : « Type du système » doit indiquer **processeur x64**. Actwell ne marche pas sur
+Système > Informations système** : « Type du système » doit indiquer **Système d'exploitation 64 bits, processeur x64**. Actwell ne marche pas sur
 Windows 32 bits, et personne ne l'a encore essayé sur un PC avec un processeur Arm.
 
 1. [Télécharge Actwell pour Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
@@ -47,8 +47,11 @@ Actwell ne peut pas cliquer dans une fenêtre ouverte en administrateur.
 
 ## Linux
 
-Il faut Ubuntu 24.04, Debian 13 ou une version plus récente, un processeur Intel ou AMD, et une session **X11**.
-Pour en avoir une, ferme ta session, clique sur ton nom, et cherche une session « Xorg » ou « X11 » dans le menu de
+Il faut Ubuntu 24.04, Debian 13 ou une version plus récente, en 64 bits, un processeur Intel ou AMD, et une session
+**X11**. Seul Ubuntu 24.04 est testé automatiquement : sur les autres, Actwell devrait marcher, mais personne ne l'a
+encore essayé.
+
+Pour avoir une session X11, ferme ta session, clique sur ton nom, et cherche une session « Xorg » ou « X11 » dans le menu de
 la roue dentée.
 
 - **Ubuntu 24.04** : choisis « Ubuntu sur Xorg ».

@@ -31,7 +31,7 @@ Your Mac asks for these permissions again after each new version.
 ## Windows
 
 You need Windows 10 or 11, 64-bit, with an Intel or AMD processor. Not sure? Open **Settings > System > About**:
-"System type" must say **x64-based processor**. Actwell does not work on 32-bit Windows, and nobody has tried it
+"System type" must say **64-bit operating system, x64-based processor**. Actwell does not work on 32-bit Windows, and nobody has tried it
 on a PC with an Arm processor yet.
 
 1. [Download Actwell for Windows](https://github.com/h1dr0gene/freefall-in-blood/releases/latest/download/Actwell-Windows-Setup.exe).
@@ -44,8 +44,10 @@ Actwell cannot click in a window that was opened as administrator.
 
 ## Linux
 
-You need Ubuntu 24.04, Debian 13 or a later version, an Intel or AMD processor, and an **X11** session. To get one,
-sign out, click your name, and look for a session with "Xorg" or "X11" in the gear menu.
+You need Ubuntu 24.04, Debian 13 or a later version, in 64-bit, an Intel or AMD processor, and an **X11** session.
+Only Ubuntu 24.04 is tested automatically: on the others, Actwell should work, but nobody has tried it yet.
+
+To get an X11 session, sign out, click your name, and look for a session with "Xorg" or "X11" in the gear menu.
 
 - **Ubuntu 24.04**: choose "Ubuntu on Xorg".
 - **Ubuntu 25.10 or later**: the standard desktop no longer has such a session, so Actwell cannot work in it.
